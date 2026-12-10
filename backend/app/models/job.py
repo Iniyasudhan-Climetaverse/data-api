@@ -1,0 +1,93 @@
+"""
+The Job, and the JobContext given to each step.
+
+A job = one study going through the 6 steps. It is saved as DATA_DIR/jobs/<job_id>/job.json.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from app.models.enums import STEP_ORDER, FileKind, StepName, StepStatus
+from app.models.results import AmbiguityResult, CleaningResult, JsonResult, MappingResult, ValidationResult
+
+
+class UploadedFile(BaseModel):
+    """One file the user uploaded."""
+    kind: FileKind
+    original_name: str        # name on the user's computer
+    stored_path: str          # where we saved it, relative to the job folder
+    size_bytes: int
+    uploaded_at: str
+
+
+def _all_not_started() -> dict[StepName, StepStatus]:
+    return {step: StepStatus.NOT_STARTED for step in STEP_ORDER}
+
+
+class Job(BaseModel):
+    """Everything we remember about one job (saved as job.json)."""
+    id: str
+    study_name: str
+    created_at: str
+    steps: dict[StepName, StepStatus] = Field(default_factory=_all_not_started)
+
+    # Step 1 - uploaded files
+    questionnaire: UploadedFile | None = None
+    data: UploadedFile | None = None
+    rules: UploadedFile | None = None
+    other_files: list[UploadedFile] = Field(default_factory=list)
+
+    # Step 2 - questions (including the person's edits)
+    mapping: MappingResult | None = None
+
+    # Step 3 - JSON files
+    json_result: JsonResult | None = None
+
+    # Step 4 - validation script (+ the person's instructions for the LLM)
+    validation_instructions: str = ""
+    validation_result: ValidationResult | None = None
+
+    # Step 5 - ambiguity list (made in the same call as step 4)
+    ambiguity_result: AmbiguityResult | None = None
+
+    # Step 6 - cleaning outputs (+ the person's instructions for the LLM)
+    cleaning_instructions: str = ""
+    cleaning_result: CleaningResult | None = None
+
+
+class JobCreate(BaseModel):
+    """Body of POST /api/jobs"""
+    study_name: str = "STUDY"
+
+
+class Instructions(BaseModel):
+    """Body of PUT .../validation/instructions and .../cleaning/instructions.
+    Free text for the LLM, e.g. "Treat 98 and 99 as refused"."""
+    text: str = Field("", max_length=20000)
+
+
+class JobContext(BaseModel):
+    """
+    What a step's run() gets: the job's folders and file paths.
+
+    A step reads its inputs from here and writes its output files into the right folder.
+    It does NOT get the Job object, so a step can never change job status by mistake.
+    """
+    job_id: str
+    study_name: str
+
+    # folders inside DATA_DIR/jobs/<job_id>/
+    job_dir: Path
+    inputs_dir: Path      # uploaded files
+    json_dir: Path        # step 3 output
+    scripts_dir: Path     # step 4 and 6 R scripts
+    reports_dir: Path     # step 5 and 6 .xlsx files
+    outputs_dir: Path     # step 6 cleaned .sav
+
+    # uploaded files (None when not uploaded)
+    questionnaire_path: Path | None = None
+    data_path: Path | None = None
+    rules_path: Path | None = None
+    other_paths: list[Path] = Field(default_factory=list)

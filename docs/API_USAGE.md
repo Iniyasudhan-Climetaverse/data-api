@@ -1,0 +1,331 @@
+# API usage guide
+
+Base URL (local): `http://127.0.0.1:8000/api`  ·  Try it in the browser: `http://127.0.0.1:8000/docs`
+
+All endpoints are in `backend/app/api/routes.py`, under `# ===== API n: NAME =====`. The numbers here match.
+
+**Errors** always look like `{"detail": "message you can show to a person"}`:
+`400` bad input (wrong file type, empty file) · `404` job or question not found ·
+`409` steps done in the wrong order (the message names the missing step) · `500` unexpected.
+A bad request body (for example an unknown question type) is also a `400` with a readable `detail`.
+
+`placeholder: true` in a result means it came from a Dummy class, not the real logic.
+
+| # | Method and path | Step | What it does |
+|---|---|---|---|
+| 1 | `GET /health` | – | Server is running |
+| 2 | `POST /jobs` | Jobs | Create a job |
+| 3 | `GET /jobs/{job_id}` | Jobs | Job + status of each step |
+| 4 | `DELETE /jobs/{job_id}` | Jobs | Delete the job and its files |
+| 5 | `POST /jobs/{job_id}/files/questionnaire` | 1 | Upload questionnaire `.docx` (required) |
+| 6 | `POST /jobs/{job_id}/files/data` | 1 | Upload data `.sav` (required) |
+| 7 | `POST /jobs/{job_id}/files/rules` | 1 | Upload validation rules `.xlsx` (optional) |
+| 8 | `POST /jobs/{job_id}/files/other` | 1 | Upload other source files `.sav`/`.csv` (optional, several) |
+| 9 | `GET /jobs/{job_id}/questions` | 2 | All questions (type, variables, base) |
+| 10 | `GET /jobs/{job_id}/questions/{question_id}` | 2 | One question |
+| 11 | `PATCH /jobs/{job_id}/questions/{question_id}` | 2 | Change a question's type, variables or base |
+| 12 | `POST /jobs/{job_id}/json` | 3 | Create questionnaire.json and sav_metadata.json |
+| 13 | `GET /jobs/{job_id}/json/{kind}/text` | 3 | JSON as plain text (copy) |
+| 14 | `GET /jobs/{job_id}/json/{kind}/download` | 3 | Download the JSON file |
+| 15 | `PUT /jobs/{job_id}/validation/instructions` | 4 | Save optional instructions for the LLM |
+| 16 | `POST /jobs/{job_id}/validation/generate` | 4 (+5) | Generate validation.R (and the ambiguity list) |
+| 17 | `GET /jobs/{job_id}/validation/script/text` | 4 | validation.R as plain text (copy) |
+| 18 | `GET /jobs/{job_id}/validation/script/download` | 4 | Download validation.R |
+| 19 | `GET /jobs/{job_id}/ambiguities` | 5 | The ambiguity list (JSON) |
+| 20 | `GET /jobs/{job_id}/ambiguities/download` | 5 | Download ambiguities.xlsx |
+| 21 | `PUT /jobs/{job_id}/cleaning/instructions` | 6 | Save optional instructions for the LLM |
+| 22 | `POST /jobs/{job_id}/cleaning/generate` | 6 | Generate cleaning.R, cleaning report and cleaned .sav |
+| 23 | `GET /jobs/{job_id}/cleaning/script/text` | 6 | cleaning.R as plain text (copy) |
+| 24 | `GET /jobs/{job_id}/cleaning/script/download` | 6 | Download cleaning.R |
+| 25 | `GET /jobs/{job_id}/cleaning/report/download` | 6 | Download the cleaning report .xlsx |
+| 26 | `GET /jobs/{job_id}/cleaning/data/download` | 6 | Download the cleaned .sav |
+
+---
+
+## API 1 · Health
+`GET /api/health` → `{"status": "ok"}`
+
+## API 2 · Create job
+`POST /api/jobs`  body `{"study_name": "DEMO"}` (optional, default `STUDY`; characters other than letters,
+digits, `_ . -` become `_`). Returns a **Job**:
+
+```json
+{
+  "id": "6450c5e50b81",
+  "study_name": "DEMO",
+  "created_at": "2026-12-10T09:30:00+00:00",
+  "steps": {"upload": "not_started", "mapping": "not_started", "json": "not_started",
+            "validation": "not_started", "ambiguity": "not_started", "cleaning": "not_started"},
+  "questionnaire": null, "data": null, "rules": null, "other_files": []
+}
+```
+
+## API 3 · Get job
+`GET /api/jobs/{job_id}` → the Job above. Each uploaded file looks like
+`{"kind": "data", "original_name": "DEMO_Data.sav", "stored_path": "inputs/data.sav", "size_bytes": 94855, "uploaded_at": "..."}`.
+
+## API 4 · Delete job
+`DELETE /api/jobs/{job_id}` → `{"deleted": "<job_id>"}`
+
+## APIs 5–8 · Step 1, upload files
+Form upload (`multipart/form-data`). Field name `file` (APIs 5–7) or `files`, repeatable (API 8).
+
+| API | Accepts | Saved as |
+|---|---|---|
+| 5 questionnaire | `.docx` | `inputs/questionnaire.docx` |
+| 6 data | `.sav` | `inputs/data.sav` |
+| 7 rules | `.xlsx` | `inputs/rules.xlsx` |
+| 8 other | `.sav`, `.csv` | `inputs/other/<file name>` (same name again = replaced) |
+
+Uploading again replaces the old file. Every upload marks steps 3–6 `stale`.
+Step 1 becomes `done` when both the questionnaire and the data file are uploaded.
+
+Returns an **UploadResult** (API 8 returns a list of them):
+```json
+{"job_id": "6450c5e50b81", "kind": "data", "file_name": "DEMO_Data.sav", "size_bytes": 94855,
+ "summary": {"variables": 58, "respondents": 300}, "warnings": [], "placeholder": true}
+```
+
+### Try it with curl (from the `norc-dvc-project` folder, Git Bash)
+```bash
+API=http://127.0.0.1:8000/api
+JOB=$(curl -s -X POST $API/jobs -H "Content-Type: application/json" -d '{"study_name":"DEMO"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
+curl -F "file=@sample_data/DEMO_Questionnaire.docx" $API/jobs/$JOB/files/questionnaire
+curl -F "file=@sample_data/DEMO_Data.sav"           $API/jobs/$JOB/files/data
+curl -F "file=@sample_data/DEMO_Rules.xlsx"         $API/jobs/$JOB/files/rules
+curl -F "files=@sample_data/DEMO_Other.csv"         $API/jobs/$JOB/files/other
+curl $API/jobs/$JOB                                  # "upload": "done"
+```
+
+---
+
+## Step 2 · Check questions (mapping)
+
+Step 2 **runs on its own** right after an upload of the questionnaire or the data file, once both are there.
+Uploading one of them again re-runs it, and **manual edits are lost**. Uploading rules or other files keeps them.
+Before step 1 is done, APIs 9–11 return `409 "Step 1 (Upload files) is not done yet. ..."`.
+
+**Question types:** `SR` single response · `MR` multi response · `NUM` number · `OE` open end ·
+`GRID` grid, one answer per row · `GRID_MR` grid, many answers per row · `DISPLAY` text only, no data ·
+`UNKNOWN` the script could not decide (a person must set it).
+
+**Base:** who is asked. `ALL` = everyone, otherwise a condition such as `Q1 %in% c(1, 2)`.
+
+### API 9 · List questions
+`GET /api/jobs/{job_id}/questions` → a **MappingResult**:
+```json
+{
+  "job_id": "6450c5e50b81",
+  "questions": [
+    {"id": "Q2", "order": 5, "text": "How often did you visit a clinic last year?", "type": "SR",
+     "variables": ["Q2"], "base": "Q1 %in% c(1, 2)", "warnings": [], "edited": false}
+  ],
+  "warnings": ["Variables Q5_ORDM1, RAN_SPLIT are in the data but not in any question (sample warning)."],
+  "placeholder": true
+}
+```
+
+### API 10 · Get one question
+`GET /api/jobs/{job_id}/questions/{question_id}` → one **Question** (as above). Unknown id → `404`.
+
+### API 11 · Update one question
+`PATCH /api/jobs/{job_id}/questions/{question_id}`, JSON body with **only the fields to change**:
+
+| Field | Type | Notes |
+|---|---|---|
+| `type` | one of the types above | |
+| `variables` | list of strings | spaces trimmed, repeats removed, empty names → `400` |
+| `base` | string | empty → `400` (use `ALL` for everyone) |
+
+Returns the updated **Question** with `"edited": true`. Marks steps 3–6 `stale`.
+
+### Try it with curl
+```bash
+curl $API/jobs/$JOB/questions
+curl $API/jobs/$JOB/questions/Q10
+curl -X PATCH $API/jobs/$JOB/questions/Q11 -H "Content-Type: application/json" \
+     -d '{"type": "OE", "variables": ["Q11"], "base": "ALL"}'
+```
+
+---
+
+## Step 3 · Create JSON
+
+Two files, made from the **reviewed** questions (step 2, with a person's edits) and the data file's metadata.
+They hold questions, variable names and labels only, **never respondent answers**.
+
+| `kind` | File | Content |
+|---|---|---|
+| `questionnaire` | `questionnaire.json` | `{"study", "questions": [{id, order, text, type, variables, base}]}` |
+| `sav_metadata` | `sav_metadata.json` | `{"study", "file", "variables": [{name, label, type, value_labels}]}` |
+
+Needs step 2 done (else `409 "Step 2 (Check questions) is not done yet. ..."`).
+Creating the JSON again marks steps 4–6 `stale`.
+
+### API 12 · Create JSON
+`POST /api/jobs/{job_id}/json` (no body) → a **JsonResult**:
+```json
+{"job_id": "caea3e756369",
+ "files": [{"name": "questionnaire.json", "size_bytes": 3246}, {"name": "sav_metadata.json", "size_bytes": 8762}],
+ "question_count": 14, "variable_count": 34,
+ "warnings": ["Q11: type is still UNKNOWN."], "placeholder": true}
+```
+
+### API 13 · Get JSON as text (copy)
+`GET /api/jobs/{job_id}/json/{kind}/text` → the file content as `text/plain`.
+`409` when step 3 is not done or is `stale`. Unknown `kind` → `400`.
+
+### API 14 · Download JSON
+`GET /api/jobs/{job_id}/json/{kind}/download` → the file, saved as `<study>_<kind>.json` (e.g. `DEMO_questionnaire.json`).
+
+### Try it with curl
+```bash
+curl -X POST $API/jobs/$JOB/json
+curl $API/jobs/$JOB/json/questionnaire/text
+curl -OJ $API/jobs/$JOB/json/sav_metadata/download      # saves DEMO_sav_metadata.json
+```
+
+---
+
+## Step 4 · Data validation
+
+Makes `validation.R`. The person runs it in R on their own laptop against the `.sav` file;
+it writes `<data file>_validation_report.xlsx` with the errors it finds.
+
+**What the LLM gets:** only an `LlmInput` = question text, variable names and labels, built from the
+step 3 JSON by `backend/app/services/llm_input.py`. Never the `.sav` file, never respondent answers.
+
+Needs step 3 done (else `409 "Step 3 (Create JSON) is not done yet. ..."`).
+
+### API 15 · Save validation instructions
+`PUT /api/jobs/{job_id}/validation/instructions`  body `{"text": "Treat 98 as refused"}`
+(optional, max 20 000 characters, `{"text": ""}` clears it) → `{"text": "..."}`.
+Saved on the job (see `validation_instructions` in API 3) and used the next time API 16 runs.
+Marks steps 4–6 `stale`.
+
+### API 16 · Generate validation.R
+`POST /api/jobs/{job_id}/validation/generate` (no body). Writes `scripts/validation.R`, then **also runs
+step 5** (ambiguity list) in the same call. Marks steps 4 and 5 `done`, step 6 `stale`.
+Returns a **ValidationResult**:
+```json
+{"job_id": "e5471fd31b99",
+ "script": {"name": "validation.R", "size_bytes": 8588},
+ "sections": 12, "used_instructions": true,
+ "unclear": [{"question_id": "Q11", "reason": "Type or data variables unknown, no checks written."}],
+ "warnings": [], "placeholder": true}
+```
+`unclear` = the questions that go into the ambiguity list (step 5).
+
+### API 17 · Get validation.R as text (copy)
+`GET /api/jobs/{job_id}/validation/script/text` → `text/plain`. `409` when step 4 is not done or `stale`.
+
+### API 18 · Download validation.R
+`GET /api/jobs/{job_id}/validation/script/download` → the file, saved as `<study>_validation.R`.
+
+### Try it with curl
+```bash
+curl -X PUT $API/jobs/$JOB/validation/instructions -H "Content-Type: application/json" -d '{"text": "Treat 98 as refused"}'
+curl -X POST $API/jobs/$JOB/validation/generate
+curl $API/jobs/$JOB/validation/script/text
+curl -OJ $API/jobs/$JOB/validation/script/download      # saves DEMO_validation.R
+```
+
+---
+
+## Step 5 · Ambiguity list
+
+The questions the validation script could not decide on its own, for a person to decide.
+There is **no separate "generate" call**: the list is made by API 16 together with validation.R.
+So both endpoints need step 4 done (else `409 "Step 4 (Data validation) is not done yet. ..."`),
+and return `409 "... is out of date ..."` after any upload, question edit or new validation instructions.
+
+Fixing a question in step 2 (API 11) and generating again (APIs 12 and 16) takes it off the list.
+
+### API 19 · Get the ambiguity list
+`GET /api/jobs/{job_id}/ambiguities` → an **AmbiguityResult**:
+```json
+{"job_id": "e5471fd31b99",
+ "items": [{"question_id": "Q11", "question_text": "Anything else you would like to tell us?",
+            "issue": "Type or data variables unknown, no checks written.",
+            "suggestion": "Set the type and variables in step 2, or confirm the rule here (sample suggestion).",
+            "decision": ""}],
+ "report": {"name": "ambiguities.xlsx", "size_bytes": 5400},
+ "placeholder": true}
+```
+
+### API 20 · Download ambiguities.xlsx
+`GET /api/jobs/{job_id}/ambiguities/download` → the file, saved as `<study>_ambiguities.xlsx`.
+Sheet `Ambiguities`, columns: Question · Question text · Issue · Suggestion · Decision (empty, for the person).
+
+### Try it with curl
+```bash
+curl $API/jobs/$JOB/ambiguities
+curl -OJ $API/jobs/$JOB/ambiguities/download            # saves DEMO_ambiguities.xlsx
+```
+
+---
+
+## Step 6 · Data cleaning
+
+Makes 3 files: `scripts/cleaning.R`, `reports/cleaning_report.xlsx`, `outputs/cleaned.sav`.
+The LLM part only gets the `LlmInput` (question text, variable names, labels) and the instructions text.
+
+Needs steps 4 and 5 done (else `409 "Step 4 (Data validation) is not done yet. ..."`).
+Questions still on the ambiguity list are not cleaned; they are listed in `warnings`.
+
+**Placeholder now:** `cleaned.sav` is an **unchanged copy** of the uploaded data file, and the
+"cases affected" numbers in the report are sample numbers.
+
+### API 21 · Save cleaning instructions
+`PUT /api/jobs/{job_id}/cleaning/instructions`  body `{"text": "Blank answers outside the base"}`
+(optional, max 20 000 characters) → `{"text": "..."}`. Marks step 6 `stale`.
+
+### API 22 · Generate cleaning outputs
+`POST /api/jobs/{job_id}/cleaning/generate` (no body) → a **CleaningResult**:
+```json
+{"job_id": "162aacbe8803",
+ "script": {"name": "cleaning.R", "size_bytes": 1045},
+ "report": {"name": "cleaning_report.xlsx", "size_bytes": 5617},
+ "cleaned_data": {"name": "cleaned.sav", "size_bytes": 94855},
+ "changes": [{"question_id": "Q2", "variable": "Q2",
+              "action": "Set to blank when not in base (Q1 %in% c(1, 2))", "cases_affected": 1}],
+ "used_instructions": true,
+ "warnings": ["Q10: still on the ambiguity list, not cleaned."],
+ "placeholder": true}
+```
+
+### APIs 23–26 · Copy and downloads
+All return `409` when step 6 is not done or is `stale`.
+
+| API | Returns | Saved as |
+|---|---|---|
+| 23 `GET .../cleaning/script/text` | cleaning.R as `text/plain` | – |
+| 24 `GET .../cleaning/script/download` | cleaning.R | `<study>_cleaning.R` |
+| 25 `GET .../cleaning/report/download` | report, sheets `Changes` and `Info` | `<study>_cleaning_report.xlsx` |
+| 26 `GET .../cleaning/data/download` | cleaned data | `<study>_cleaned.sav` |
+
+### Try it with curl
+```bash
+curl -X PUT $API/jobs/$JOB/cleaning/instructions -H "Content-Type: application/json" -d '{"text": "Blank answers outside the base"}'
+curl -X POST $API/jobs/$JOB/cleaning/generate
+curl $API/jobs/$JOB/cleaning/script/text
+curl -OJ $API/jobs/$JOB/cleaning/script/download        # DEMO_cleaning.R
+curl -OJ $API/jobs/$JOB/cleaning/report/download        # DEMO_cleaning_report.xlsx
+curl -OJ $API/jobs/$JOB/cleaning/data/download          # DEMO_cleaned.sav
+```
+
+---
+
+## Full run, all 6 steps (curl, from the `norc-dvc-project` folder)
+```bash
+API=http://127.0.0.1:8000/api
+JOB=$(curl -s -X POST $API/jobs -H "Content-Type: application/json" -d '{"study_name":"DEMO"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
+curl -F "file=@sample_data/DEMO_Questionnaire.docx" $API/jobs/$JOB/files/questionnaire   # step 1
+curl -F "file=@sample_data/DEMO_Data.sav"           $API/jobs/$JOB/files/data            # step 1 (+ step 2 runs)
+curl $API/jobs/$JOB/questions                                                            # step 2
+curl -X POST $API/jobs/$JOB/json                                                         # step 3
+curl -X POST $API/jobs/$JOB/validation/generate                                          # step 4 (+ step 5)
+curl $API/jobs/$JOB/ambiguities                                                          # step 5
+curl -X POST $API/jobs/$JOB/cleaning/generate                                            # step 6
+curl $API/jobs/$JOB                                                                      # every step "done"
+```

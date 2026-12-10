@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9   # needed by FastAPI for file uploads
+pydantic>=2.6
+python-dotenv>=1.0        # reads backend/.env
+openpyxl>=3.1             # writes the .xlsx files (ambiguities, cleaning report)
+
+# tests
+pytest>=8.0
+httpx>=0.27               # used by FastAPI's TestClient
