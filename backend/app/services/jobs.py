@@ -10,9 +10,11 @@ JobStore - keeps every job on disk, one folder per job:
         outputs/      step 6: cleaned .sav
 
 It also holds the step status rules:
-    require_step()     -> 409 if the needed step is not done (or out of date)
-    mark_done()        -> a step finished
-    mark_stale_from()  -> an input changed, so this step and every later "done" step become "stale"
+    require_step()     -> 409 if the needed step is not done (confirmed with Next) or out of date
+    require_output()   -> 409 if the step has no up-to-date results to show or download
+    mark_ready()       -> a step ran; it waits for the user to click Next
+    complete_step()    -> the user clicked Next: the step is done
+    mark_stale_from()  -> an input changed, so this step and every later step with results become "stale"
 """
 from __future__ import annotations
 
@@ -95,8 +97,10 @@ class JobStore:
         )
 
     # ------------------------------------------------------------------ step status
-    def require_step(self, job: Job, step: StepName) -> None:
-        """Stop with 409 when `step` is not done. Call it with the PREVIOUS step."""
+    #   not_started --(step runs)--> ready --(user clicks Next, API 27)--> done
+    #   ready / done --(an earlier input changes)--> stale --(step runs again)--> ready
+    def _stop_if_not_run(self, job: Job, step: StepName) -> None:
+        """409 when the step has never run, or its results are out of date."""
         status = job.steps[step]
         if status == StepStatus.NOT_STARTED:
             raise ConflictError(f"{STEP_TITLES[step]} is not done yet. Please do it first.")
@@ -105,14 +109,35 @@ class JobStore:
                 f"{STEP_TITLES[step]} is out of date because an earlier input changed. Please run it again first."
             )
 
-    def mark_done(self, job: Job, step: StepName) -> None:
+    def require_step(self, job: Job, step: StepName) -> None:
+        """Stop with 409 unless `step` is DONE (confirmed with Next). Call it with the PREVIOUS step."""
+        self._stop_if_not_run(job, step)
+        if job.steps[step] == StepStatus.READY:
+            raise ConflictError(
+                f"{STEP_TITLES[step]} is not confirmed yet. Please check it and click Next on that step first."
+            )
+
+    def require_output(self, job: Job, step: StepName) -> None:
+        """Stop with 409 unless `step` has up-to-date results (READY or DONE). Used to show or download them."""
+        self._stop_if_not_run(job, step)
+
+    def mark_ready(self, job: Job, step: StepName) -> None:
+        """The step just ran: its results are there, the user still has to click Next."""
+        job.steps[step] = StepStatus.READY
+
+    def complete_step(self, job: Job, step: StepName) -> None:
+        """The user clicked Next on `step`: mark it DONE (409 if it cannot be done yet)."""
+        index = STEP_ORDER.index(step)
+        if index > 0:
+            self.require_step(job, STEP_ORDER[index - 1])     # the step before must be confirmed first
+        self._stop_if_not_run(job, step)
         job.steps[step] = StepStatus.DONE
 
     def mark_stale_from(self, job: Job, first_step: StepName) -> None:
-        """Mark `first_step` and every later step as stale (only the ones that were done)."""
+        """Mark `first_step` and every later step as stale (only the ones that have results)."""
         start = STEP_ORDER.index(first_step)
         for step in STEP_ORDER[start:]:
-            if job.steps[step] == StepStatus.DONE:
+            if job.steps[step] in (StepStatus.READY, StepStatus.DONE):
                 job.steps[step] = StepStatus.STALE
 
     # ------------------------------------------------------------------ step 1 helpers
@@ -132,6 +157,6 @@ class JobStore:
         # A new upload makes steps 3-6 out of date.
         self.mark_stale_from(job, StepName.JSON)
 
-        # Step 1 is done once BOTH required files are there.
-        if job.questionnaire and job.data:
-            self.mark_done(job, StepName.UPLOAD)
+        # Step 1 is ready once BOTH required files are there (done after the user clicks Next).
+        if job.questionnaire and job.data and job.steps[StepName.UPLOAD] != StepStatus.DONE:
+            self.mark_ready(job, StepName.UPLOAD)

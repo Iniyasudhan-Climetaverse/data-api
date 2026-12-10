@@ -35,7 +35,8 @@ STEP_TITLES: dict[StepName, str] = {
 
 class StepStatus(str, Enum):
     NOT_STARTED = "not_started"   # never run
-    DONE = "done"                 # run and up to date
+    READY = "ready"               # run, results are there, waiting for the user to click "Next" (API 27)
+    DONE = "done"                 # the user clicked "Next": confirmed and up to date
     STALE = "stale"               # was done, but an earlier input changed: run it again
 
 

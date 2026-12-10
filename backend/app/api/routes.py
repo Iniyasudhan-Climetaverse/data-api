@@ -8,8 +8,11 @@ Every endpoint follows the same 5 lines of work:
     1. load the job                  job = ctx.store.get(job_id)
     2. check the previous step       ctx.store.require_step(job, StepName.<PREVIOUS>)   -> 409 if not done
     3. run the step                  result = <step>.run(ctx.store.context(job), ...)
-    4. save                          ctx.store.mark_done(...); ctx.store.save(job)
+    4. save                          ctx.store.mark_ready(...); ctx.store.save(job)
     5. return the result
+
+A step that ran is only "ready". It becomes "done" when the user clicks Next (API 27).
+Showing or downloading a step's own results needs require_output() (ready or done).
 
 Routes NEVER import step classes. They only call steps.<step>.run(...).
 """
@@ -81,15 +84,15 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     # ---------------------------------------------------------------- shared helpers for step 2
     def _run_mapping(job: Job) -> None:
-        ctx.store.require_step(job, StepName.UPLOAD)
+        ctx.store.require_output(job, StepName.UPLOAD)
         job.mapping = mapping.run(ctx.store.context(job))
-        ctx.store.mark_done(job, StepName.MAPPING)
+        ctx.store.mark_ready(job, StepName.MAPPING)
         ctx.store.mark_stale_from(job, StepName.JSON)
 
     def _questions_of(job: Job) -> MappingResult:
         """The job's questions. 409 when step 2 has not run yet."""
-        ctx.store.require_step(job, StepName.UPLOAD)
-        ctx.store.require_step(job, StepName.MAPPING)
+        ctx.store.require_output(job, StepName.UPLOAD)
+        ctx.store.require_output(job, StepName.MAPPING)
         return job.mapping
 
     def _find_question(job: Job, question_id: str) -> Question:
@@ -192,6 +195,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
             question.base = body.base.strip()
 
         question.edited = True
+        ctx.store.mark_ready(job, StepName.MAPPING)              # changed: click Next on step 2 again
         ctx.store.mark_stale_from(job, StepName.JSON)            # steps 3-6 must run again
         ctx.store.save(job)
         return question
@@ -206,7 +210,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         result = json_builder.run(ctx.store.context(job), job.mapping.questions)
 
         job.json_result = result
-        ctx.store.mark_done(job, StepName.JSON)
+        ctx.store.mark_ready(job, StepName.JSON)
         ctx.store.mark_stale_from(job, StepName.VALIDATION)      # steps 4-6 must run again
         ctx.store.save(job)
         return result
@@ -216,7 +220,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def get_json_text(job_id: str, kind: JsonKind) -> PlainTextResponse:
         """kind = questionnaire or sav_metadata"""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.JSON)
+        ctx.store.require_output(job, StepName.JSON)
         return _text_of(ctx.store.context(job).json_dir / f"{kind.value}.json")
 
     # ===== API 14: DOWNLOAD JSON =============================================
@@ -224,7 +228,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def download_json(job_id: str, kind: JsonKind) -> FileResponse:
         """kind = questionnaire or sav_metadata. Saved as <study>_<kind>.json"""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.JSON)
+        ctx.store.require_output(job, StepName.JSON)
         return _download(ctx.store.context(job).json_dir / f"{kind.value}.json", f"{job.study_name}_{kind.value}.json")
 
     # ===== API 15: SAVE VALIDATION INSTRUCTIONS (optional text for the LLM) ==
@@ -248,10 +252,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
         result = validation.run(job_ctx, llm_input, job.validation_instructions)
         job.validation_result = result
-        ctx.store.mark_done(job, StepName.VALIDATION)
+        ctx.store.mark_ready(job, StepName.VALIDATION)
 
         job.ambiguity_result = ambiguity.run(job_ctx, llm_input, result)
-        ctx.store.mark_done(job, StepName.AMBIGUITY)
+        ctx.store.mark_ready(job, StepName.AMBIGUITY)
 
         ctx.store.mark_stale_from(job, StepName.CLEANING)        # step 6 must run again
         ctx.store.save(job)
@@ -261,7 +265,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     @r.get("/jobs/{job_id}/validation/script/text", response_class=PlainTextResponse, tags=["Step 4 - Data validation"])
     def get_validation_script_text(job_id: str) -> PlainTextResponse:
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.VALIDATION)
+        ctx.store.require_output(job, StepName.VALIDATION)
         return _text_of(ctx.store.context(job).scripts_dir / job.validation_result.script.name)
 
     # ===== API 18: DOWNLOAD validation.R =====================================
@@ -269,7 +273,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def download_validation_script(job_id: str) -> FileResponse:
         """Saved as <study>_validation.R"""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.VALIDATION)
+        ctx.store.require_output(job, StepName.VALIDATION)
         path = ctx.store.context(job).scripts_dir / job.validation_result.script.name
         return _download(path, f"{job.study_name}_validation.R")
 
@@ -278,8 +282,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def get_ambiguities(job_id: str) -> AmbiguityResult:
         """Questions the validation script could not decide. Made by API 16."""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.VALIDATION)
-        ctx.store.require_step(job, StepName.AMBIGUITY)
+        ctx.store.require_output(job, StepName.AMBIGUITY)
         return job.ambiguity_result
 
     # ===== API 20: DOWNLOAD ambiguities.xlsx =================================
@@ -287,8 +290,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def download_ambiguities(job_id: str) -> FileResponse:
         """Saved as <study>_ambiguities.xlsx"""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.VALIDATION)
-        ctx.store.require_step(job, StepName.AMBIGUITY)
+        ctx.store.require_output(job, StepName.AMBIGUITY)
         path = ctx.store.context(job).reports_dir / job.ambiguity_result.report.name
         return _download(path, f"{job.study_name}_ambiguities.xlsx")
 
@@ -296,7 +298,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def _cleaned_job(job_id: str) -> Job:
         """Load a job whose step 6 outputs exist and are up to date (else 409)."""
         job = ctx.store.get(job_id)
-        ctx.store.require_step(job, StepName.CLEANING)
+        ctx.store.require_output(job, StepName.CLEANING)
         return job
 
     # ===== API 21: SAVE CLEANING INSTRUCTIONS (optional text for the LLM) ====
@@ -322,7 +324,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         result = cleaning.run(job_ctx, llm_input, job.cleaning_instructions, job.ambiguity_result)
 
         job.cleaning_result = result
-        ctx.store.mark_done(job, StepName.CLEANING)
+        ctx.store.mark_ready(job, StepName.CLEANING)
         ctx.store.save(job)
         return result
 
@@ -355,5 +357,15 @@ def build_router(ctx: ApiContext) -> APIRouter:
         job = _cleaned_job(job_id)
         path = ctx.store.context(job).outputs_dir / job.cleaning_result.cleaned_data.name
         return _download(path, f"{job.study_name}_cleaned.sav")
+
+    # ===== API 27: COMPLETE A STEP (the user clicked "Next") =================
+    @r.post("/jobs/{job_id}/steps/{step}/complete", response_model=Job, tags=["Jobs"])
+    def complete_step(job_id: str, step: StepName) -> Job:
+        """step = upload, mapping, json, validation, ambiguity or cleaning.
+        Marks the step "done". 409 if it has not run, is out of date, or the step before is not done."""
+        job = ctx.store.get(job_id)
+        ctx.store.complete_step(job, step)
+        ctx.store.save(job)
+        return job
 
     return r

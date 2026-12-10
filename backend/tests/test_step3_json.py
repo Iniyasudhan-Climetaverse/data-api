@@ -11,7 +11,7 @@ import json
 from app.models.results import JsonResult
 from app.steps import json_builder as json_step
 from app.steps import mapping as mapping_step
-from conftest import DATA, upload
+from conftest import DATA, complete, upload
 
 
 # ---------------------------------------------------------------- A: run() directly
@@ -49,7 +49,7 @@ def test_create_get_download_json(client, uploaded_job_id):
 
     r = client.post(base)
     assert r.status_code == 200 and r.json()["placeholder"] is True
-    assert client.get(f"/api/jobs/{uploaded_job_id}").json()["steps"]["json"] == "done"
+    assert client.get(f"/api/jobs/{uploaded_job_id}").json()["steps"]["json"] == "ready"
 
     text = client.get(f"{base}/questionnaire/text")
     assert text.status_code == 200 and text.headers["content-type"].startswith("text/plain")
@@ -64,6 +64,9 @@ def test_create_get_download_json(client, uploaded_job_id):
 
 def test_json_uses_edited_questions(client, uploaded_job_id):
     client.patch(f"/api/jobs/{uploaded_job_id}/questions/Q11", json={"type": "OE", "variables": ["Q11"]})
+    r = client.post(f"/api/jobs/{uploaded_job_id}/json")
+    assert r.status_code == 409 and "not confirmed" in r.json()["detail"]     # edited: Next on step 2 again
+    complete(client, uploaded_job_id, "mapping")
     r = client.post(f"/api/jobs/{uploaded_job_id}/json").json()
     assert r["warnings"] == []          # Q11 is no longer UNKNOWN
 
@@ -81,4 +84,5 @@ def test_edit_makes_json_stale_and_blocks_copy(client, uploaded_job_id):
     assert r.status_code == 409 and "out of date" in r.json()["detail"]
 
     upload(client, uploaded_job_id, "data", DATA)          # a new upload also makes it stale
+    complete(client, uploaded_job_id, "mapping")
     assert client.post(f"/api/jobs/{uploaded_job_id}/json").status_code == 200

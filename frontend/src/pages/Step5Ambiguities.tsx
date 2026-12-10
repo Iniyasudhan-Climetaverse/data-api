@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Loader, ScrollArea, Table, Text } from '@mantine/core';
 import { IconCircleCheck, IconInfoCircle, IconQuestionMark } from '@tabler/icons-react';
 import { api } from '../api/client';
-import type { AmbiguityResult } from '../api/types';
+import { hasResults, type AmbiguityResult } from '../api/types';
 import { ActionCard } from '../components/ActionCard';
 import { DownloadButton } from '../components/DownloadButton';
 import { ErrorNotice } from '../components/ErrorNotice';
@@ -16,19 +16,19 @@ import { StepLayout, type StepPageProps } from '../components/StepLayout';
 import { COLORS } from '../theme';
 import { formatBytes } from '../utils';
 
-export function Step5Ambiguities({ job, goToStep }: StepPageProps) {
+export function Step5Ambiguities({ job, refresh, goToStep }: StepPageProps) {
   const status = job.steps.ambiguity;
   const [list, setList] = useState<AmbiguityResult | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   // Load the list when the step is done (API 19).
   useEffect(() => {
-    if (status !== 'done') return;
+    if (!hasResults(status)) return;
     setList(null);
     api.getAmbiguities(job.id).then(setList).catch(setError);           // API 19
   }, [job.id, status, job.ambiguity_result]);
 
-  const isDone = status === 'done' && list !== null;
+  const isDone = hasResults(status) && list !== null;
 
   return (
     <StepLayout
@@ -36,6 +36,7 @@ export function Step5Ambiguities({ job, goToStep }: StepPageProps) {
       step={5}
       icon={<IconQuestionMark size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Questions the validation script could not decide on its own. A to-do list for a person, not a list of faults."
       staleAction="A new list is made when you generate validation.R again in Step 4."
       actions={isDone && (
@@ -45,7 +46,7 @@ export function Step5Ambiguities({ job, goToStep }: StepPageProps) {
         </>
       )}
     >
-      {status !== 'done' && (
+      {!hasResults(status) && (
         <ActionCard
           icon={<IconQuestionMark size={30} />}
           title="The list comes from Step 4"
@@ -56,7 +57,7 @@ export function Step5Ambiguities({ job, goToStep }: StepPageProps) {
       )}
 
       <ErrorNotice error={error} goToStep={goToStep} />
-      {status === 'done' && !list && !error && <Loader color="plum" />}
+      {hasResults(status) && !list && !error && <Loader color="plum" />}
 
       {isDone && (
         <>

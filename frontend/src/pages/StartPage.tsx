@@ -15,7 +15,7 @@ import { goToStep } from '../hooks/useRoute';
 import { COLORS } from '../theme';
 import { formatDate } from '../utils';
 
-const SEGMENT_COLOR = { done: COLORS.primary, stale: COLORS.accent, not_started: COLORS.border };
+const SEGMENT_COLOR = { done: COLORS.primary, ready: '#E8B4CB', stale: COLORS.accent, not_started: COLORS.border };
 
 export function StartPage() {
   const [studyName, setStudyName] = useState('');

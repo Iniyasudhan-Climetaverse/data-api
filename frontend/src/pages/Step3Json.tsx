@@ -7,7 +7,7 @@ import { Alert, Button, Group, SegmentedControl, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconBraces, IconRefresh, IconShieldLock } from '@tabler/icons-react';
 import { api } from '../api/client';
-import type { JsonKind } from '../api/types';
+import { hasResults, type JsonKind } from '../api/types';
 import { ActionCard } from '../components/ActionCard';
 import { CodeBox } from '../components/CodeBox';
 import { ErrorNotice } from '../components/ErrorNotice';
@@ -24,7 +24,7 @@ const FILE_NAME: Record<JsonKind, string> = {
 export function Step3Json({ job, refresh, goToStep }: StepPageProps) {
   const status = job.steps.json;
   const result = job.json_result;                 // last JsonResult (from API 3)
-  const isDone = status === 'done' && result !== null;
+  const isDone = hasResults(status) && result !== null;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [kind, setKind] = useState<JsonKind>('questionnaire');
@@ -32,7 +32,7 @@ export function Step3Json({ job, refresh, goToStep }: StepPageProps) {
 
   // Load both files' text when the step is done (API 13). Not when stale: the backend would answer 409.
   useEffect(() => {
-    if (status !== 'done') return;
+    if (!hasResults(status)) return;
     setTexts({ questionnaire: null, sav_metadata: null });
     (Object.keys(FILE_NAME) as JsonKind[]).forEach((k) => {
       api.getJsonText(job.id, k)
@@ -61,6 +61,7 @@ export function Step3Json({ job, refresh, goToStep }: StepPageProps) {
       step={3}
       icon={<IconBraces size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Turn the checked questions and the data file's labels into two JSON files."
       staleAction="Create the JSON files again below."
       actions={isDone && (

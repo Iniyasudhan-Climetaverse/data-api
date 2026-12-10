@@ -11,7 +11,7 @@ import shutil
 from app.models.enums import FileKind
 from app.models.results import UploadResult
 from app.steps import upload as upload_step
-from conftest import DATA, OTHER, QUESTIONNAIRE, RULES, upload
+from conftest import DATA, OTHER, QUESTIONNAIRE, RULES, complete, upload
 
 
 # ---------------------------------------------------------------- A: run() directly
@@ -41,14 +41,21 @@ def test_create_get_delete_job(client):
     assert client.get(f"/api/jobs/{job['id']}").status_code == 404
 
 
-def test_step1_done_only_after_both_required_files(client, job_id):
+def test_step1_done_only_after_both_files_and_next(client, job_id):
     r = upload(client, job_id, "questionnaire", QUESTIONNAIRE)
     assert r.status_code == 200 and r.json()["placeholder"] is True
     assert client.get(f"/api/jobs/{job_id}").json()["steps"]["upload"] == "not_started"
+    assert client.post(f"/api/jobs/{job_id}/steps/upload/complete").status_code == 409   # data file missing
 
     upload(client, job_id, "data", DATA)
     job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["steps"]["upload"] == "ready"           # files are there, Next not clicked yet
+    assert job["steps"]["mapping"] == "ready"          # step 2 ran on its own
+
+    complete(client, job_id, "upload")                 # the user clicks Next
+    job = client.get(f"/api/jobs/{job_id}").json()
     assert job["steps"]["upload"] == "done"
+    assert job["steps"]["mapping"] == "ready"          # step 2 waits for its own Next
     assert job["questionnaire"]["original_name"] == "DEMO_Questionnaire.docx"
     assert job["data"]["stored_path"] == "inputs/data.sav"
 
@@ -79,3 +86,12 @@ def test_wrong_file_type_is_rejected(client, job_id):
 def test_unknown_job_is_404(client):
     assert client.get("/api/jobs/000000000000").status_code == 404
     assert client.get("/api/jobs/../../etc").status_code == 404
+
+
+def test_complete_needs_the_step_before(client, job_id):
+    upload(client, job_id, "questionnaire", QUESTIONNAIRE)
+    upload(client, job_id, "data", DATA)
+    r = client.post(f"/api/jobs/{job_id}/steps/mapping/complete")      # step 1 not confirmed yet
+    assert r.status_code == 409 and "Step 1 (Upload files) is not confirmed" in r.json()["detail"]
+    assert client.post(f"/api/jobs/{job_id}/steps/json/complete").status_code == 409
+    assert client.post(f"/api/jobs/{job_id}/steps/nope/complete").status_code == 400

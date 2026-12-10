@@ -7,6 +7,7 @@ import { Alert, Button, Card, Group, List, SimpleGrid, Table, Text, Tooltip } fr
 import { notifications } from '@mantine/notifications';
 import { IconDatabase, IconFileSpreadsheet, IconRefresh, IconSparkles, IconWashMachine, IconAlertTriangle } from '@tabler/icons-react';
 import { api } from '../api/client';
+import { hasResults } from '../api/types';
 import { ActionCard } from '../components/ActionCard';
 import { CodeBox } from '../components/CodeBox';
 import { DownloadButton } from '../components/DownloadButton';
@@ -21,7 +22,7 @@ import { formatBytes } from '../utils';
 export function Step6Cleaning({ job, refresh, goToStep }: StepPageProps) {
   const status = job.steps.cleaning;
   const result = job.cleaning_result;                  // last CleaningResult (from API 3)
-  const isDone = status === 'done' && result !== null;
+  const isDone = hasResults(status) && result !== null;
   const [unsaved, setUnsaved] = useState(false);       // instructions typed but not saved
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -29,7 +30,7 @@ export function Step6Cleaning({ job, refresh, goToStep }: StepPageProps) {
 
   // Load the script text when the step is done (API 23).
   useEffect(() => {
-    if (status !== 'done') return;
+    if (!hasResults(status)) return;
     setScript(null);
     api.getCleaningScript(job.id).then(setScript).catch(setError);
   }, [job.id, status, result]);
@@ -59,6 +60,7 @@ export function Step6Cleaning({ job, refresh, goToStep }: StepPageProps) {
       step={6}
       icon={<IconWashMachine size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Make cleaning.R, a cleaning report and a cleaned data file. Unlike validation, cleaning changes the data."
       staleAction="Generate the cleaning outputs again below."
       actions={isDone && (

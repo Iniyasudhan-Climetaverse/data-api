@@ -3,7 +3,13 @@
 
 // ---------------------------------------------------------------- enums.py
 export type StepName = 'upload' | 'mapping' | 'json' | 'validation' | 'ambiguity' | 'cleaning';
-export type StepStatus = 'not_started' | 'done' | 'stale';
+// not_started -> (step runs) -> ready -> (user clicks Next, API 27) -> done.  An earlier change -> stale.
+export type StepStatus = 'not_started' | 'ready' | 'done' | 'stale';
+
+/** True when the step has up-to-date results to show (it ran, Next clicked or not). */
+export function hasResults(status: StepStatus): boolean {
+  return status === 'ready' || status === 'done';
+}
 export type FileKind = 'questionnaire' | 'data' | 'rules' | 'other';
 export type QuestionType = 'SR' | 'MR' | 'NUM' | 'OE' | 'GRID' | 'GRID_MR' | 'DISPLAY' | 'UNKNOWN';
 export type JsonKind = 'questionnaire' | 'sav_metadata';

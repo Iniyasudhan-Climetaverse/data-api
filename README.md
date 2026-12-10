@@ -104,13 +104,17 @@ DATA_DIR/jobs/<job_id>/
 | Status | Meaning |
 |---|---|
 | `not_started` | never run |
-| `done` | run and up to date |
-| `stale` | was done, but an earlier input changed: run it again |
+| `ready` | run, results are there, waiting for the user to click **Next** |
+| `done` | the user clicked **Next** (API 27): confirmed and up to date |
+| `stale` | had results, but an earlier input changed: run it again |
 
-* A step whose previous step is `not_started` or `stale` returns **409** with a message naming that step.
+* **Only the Next button marks a step `done`** (API 27, `POST /api/jobs/{id}/steps/{step}/complete`; "Finish job" on step 6).
+* A step whose previous step is not `done` returns **409** with a message naming that step.
+* A step's own results can be shown and downloaded while it is `ready` or `done`.
 * Any upload or question edit marks steps 3–6 `stale`.
-* Step 1 is `done` once the questionnaire **and** the data file are uploaded.
-* Step 2 runs on its own at that moment, and again when either of those two is uploaded again (edits are then lost).
+* Step 1 is `ready` once the questionnaire **and** the data file are uploaded.
+* Step 2 runs on its own at that moment (`ready`), and again when either of those two is uploaded again (edits are then lost).
+* Editing a question puts step 2 back to `ready`: click Next on step 2 again.
 * Step 5 runs in the same call as step 4 (API 16).
 * Saving validation instructions marks steps 4–6 `stale`; saving cleaning instructions marks step 6 `stale`.
 

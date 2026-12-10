@@ -37,8 +37,8 @@ frontend/
     components/
       IconRail.tsx             dark rail on the left: All jobs, open job, API docs
       TopBar.tsx               app name + study of the open job
-      StepTracker.tsx          the 6 steps across the top with status; locked until the step before is done
-      StepLayout.tsx           frame of every step page: header card, stale notice, fixed Back/Next bar
+      StepTracker.tsx          the 6 steps across the top with status; locked until Next was clicked on the step before
+      StepLayout.tsx           frame of every step page: header card, stale notice, fixed Back/Next bar (Next / Finish job marks the step done)
       ActionCard.tsx           big "Create / Generate" card, shown ONLY while a step still has to be run
       StatTile.tsx             row of big-number tiles
       StatusBadge.tsx          Not started / Done / Out of date
@@ -64,6 +64,7 @@ frontend/
 * Every value comes from an API. A screen never works anything out itself.
 * After an action, call `refresh()` so the step list shows the backend's statuses.
 * Show the `Placeholder` badge from the `placeholder` flag only (`<PlaceholderBadge placeholder={result.placeholder} />`).
+* A step is only marked done (check mark) when the user clicks **Next** on it (API 27). Until then it shows "Ready: click Next".
 * A step that still has to be run shows an `ActionCard`; once done, only a small "Rebuild" in the header.
 * Show errors with `<ErrorNotice error={e} goToStep={goToStep} />`. A 409 gets a "Go to Step n" button by itself.
 * Downloads use `api.download...()`: it shows the backend's error instead of saving an error page.

@@ -7,6 +7,7 @@ import { Badge, Button, Card, Group, Table, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications';
 import { IconRefresh, IconShieldCheck } from '@tabler/icons-react';
 import { api } from '../api/client';
+import { hasResults } from '../api/types';
 import { ActionCard } from '../components/ActionCard';
 import { CodeBox } from '../components/CodeBox';
 import { ErrorNotice } from '../components/ErrorNotice';
@@ -19,7 +20,7 @@ import { COLORS } from '../theme';
 export function Step4Validation({ job, refresh, goToStep }: StepPageProps) {
   const status = job.steps.validation;
   const result = job.validation_result;                // last ValidationResult (from API 3)
-  const isDone = status === 'done' && result !== null;
+  const isDone = hasResults(status) && result !== null;
   const [unsaved, setUnsaved] = useState(false);       // instructions typed but not saved
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -27,7 +28,7 @@ export function Step4Validation({ job, refresh, goToStep }: StepPageProps) {
 
   // Load the script text when the step is done (API 17).
   useEffect(() => {
-    if (status !== 'done') return;
+    if (!hasResults(status)) return;
     setScript(null);
     api.getValidationScript(job.id).then(setScript).catch(setError);
   }, [job.id, status, result]);
@@ -57,6 +58,7 @@ export function Step4Validation({ job, refresh, goToStep }: StepPageProps) {
       step={4}
       icon={<IconShieldCheck size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Make validation.R: an R script you run on your laptop that lists the errors in the data. It never changes the data."
       staleAction="Generate validation.R again below."
       actions={isDone && (

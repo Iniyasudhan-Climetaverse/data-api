@@ -73,6 +73,7 @@ export function Step2Questions({ job, refresh, goToStep }: StepPageProps) {
       step={2}
       icon={<IconListSearch size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Check each question's type, data variables and base (who is asked). Click a row to change it."
       actions={mapping && <PlaceholderBadge placeholder={mapping.placeholder} />}
     >

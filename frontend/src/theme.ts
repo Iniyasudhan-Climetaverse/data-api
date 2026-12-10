@@ -42,6 +42,7 @@ export const theme = createTheme({
 
 // Same meaning as in the Excel files: error red, needs a decision yellow, info grey.
 export const STATUS_COLOR = {
+  ready: 'plum',
   done: 'teal',
   stale: 'orange',
   not_started: 'gray',

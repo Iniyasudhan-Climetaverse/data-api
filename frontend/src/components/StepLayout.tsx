@@ -2,12 +2,18 @@
 //   header card: icon, "Step n of 6", title, description, status, small actions (e.g. Rebuild)
 //   out-of-date notice
 //   the page content
-//   bottom bar (always in the same place): Back · progress · Next (unlocks when this step is done)
+//   bottom bar (always in the same place): Back · progress · Next
+//
+// Next (or Finish on step 6) is the ONLY thing that marks a step "done" (API 27).
+// It unlocks once the step has results (status ready or done).
 
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Box, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
-import { IconArrowLeft, IconArrowRight } from '@tabler/icons-react';
-import { STEPS, type Job } from '../api/types';
+import { notifications } from '@mantine/notifications';
+import { IconArrowLeft, IconArrowRight, IconFlag } from '@tabler/icons-react';
+import { api } from '../api/client';
+import { hasResults, STEPS, type Job } from '../api/types';
 import { goToStart } from '../hooks/useRoute';
 import { COLORS } from '../theme';
 import { StaleNotice } from './StaleNotice';
@@ -28,15 +34,33 @@ interface Props {
   staleAction?: string;                  // what to do when stale, e.g. "Press Create JSON files."
   actions?: ReactNode;                   // small buttons top right (shown under the status)
   goToStep: (step: number) => void;
+  refresh: () => Promise<void>;          // reload the job after Next marked the step done
   children: ReactNode;
 }
 
-export function StepLayout({ job, step, icon, description, staleAction, actions, goToStep, children }: Props) {
+export function StepLayout({ job, step, icon, description, staleAction, actions, goToStep, refresh, children }: Props) {
   const info = STEPS[step - 1];
   const status = job.steps[info.name];
   const prev = step > 1 ? STEPS[step - 2] : null;
   const next = step < STEPS.length ? STEPS[step] : null;
   const doneCount = STEPS.filter((s) => job.steps[s.name] === 'done').length;
+  const [saving, setSaving] = useState(false);
+
+  // Next / Finish: mark this step done (API 27), reload the job, then move on.
+  async function completeAndGo(then: () => void) {
+    setSaving(true);
+    try {
+      if (status !== 'done') {
+        await api.completeStep(job.id, info.name);
+        await refresh();
+      }
+      then();
+    } catch (e) {
+      notifications.show({ color: 'red', title: 'Could not finish this step', message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Stack gap={0} style={{ flex: 1 }}>
@@ -92,11 +116,18 @@ export function StepLayout({ job, step, icon, description, staleAction, actions,
             {doneCount} of {STEPS.length} steps done
           </Text>
           {next ? (
-            <Button size="md" rightSection={<IconArrowRight size={16} />} disabled={status !== 'done'} onClick={() => goToStep(step + 1)}>
+            <Button size="md" rightSection={<IconArrowRight size={16} />} disabled={!hasResults(status)}
+              loading={saving} onClick={() => completeAndGo(() => goToStep(step + 1))}>
               Next: {next.title}
             </Button>
           ) : (
-            <Button size="md" variant="light" onClick={goToStart}>Back to all jobs</Button>
+            <Button size="md" rightSection={<IconFlag size={16} />} disabled={!hasResults(status)}
+              loading={saving} onClick={() => completeAndGo(() => {
+                notifications.show({ color: 'teal', message: 'All 6 steps are done.' });
+                goToStart();
+              })}>
+              Finish job
+            </Button>
           )}
         </Group>
       </Box>

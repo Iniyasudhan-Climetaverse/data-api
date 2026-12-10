@@ -51,9 +51,17 @@ def upload(client: TestClient, job_id: str, kind: str, path: Path):
         return client.post(f"/api/jobs/{job_id}/files/{kind}", files={"file": (path.name, fh)})
 
 
+def complete(client: TestClient, job_id: str, *steps: str) -> None:
+    """Click "Next" on each step (API 27), e.g. complete(client, job_id, "json")."""
+    for step in steps:
+        r = client.post(f"/api/jobs/{job_id}/steps/{step}/complete")
+        assert r.status_code == 200, r.json()
+
+
 @pytest.fixture
 def uploaded_job_id(client, job_id) -> str:
-    """A job with the two required files uploaded (step 1 done)."""
+    """A job with the two required files uploaded, and steps 1 and 2 confirmed with Next."""
     assert upload(client, job_id, "questionnaire", QUESTIONNAIRE).status_code == 200
     assert upload(client, job_id, "data", DATA).status_code == 200
+    complete(client, job_id, "upload", "mapping")
     return job_id

@@ -1,6 +1,7 @@
 // The 6 steps across the top, joined by lines.
 // Each circle shows the step's status (done / out of date / not started); the open step has a ring.
-// A step is locked until the step before it has been done at least once.
+// A step gets its check mark only after the user clicks Next on it.
+// A step is locked until the step before it is done (Next clicked) or out of date.
 
 import { Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconLock, IconRefresh } from '@tabler/icons-react';
@@ -10,7 +11,8 @@ import { COLORS } from '../theme';
 /** True when step `n` cannot be opened yet. */
 export function isLocked(job: Job, n: number): boolean {
   if (n === 1) return false;
-  return job.steps[STEPS[n - 2].name] === 'not_started';
+  const before = job.steps[STEPS[n - 2].name];
+  return before === 'not_started' || before === 'ready';
 }
 
 interface Props {
@@ -36,6 +38,9 @@ export function StepTracker({ job, current, onOpen }: Props) {
           circle = { background: COLORS.primary, color: '#FFFFFF' };
           inner = <IconCheck size={15} stroke={3} aria-hidden />;
           hint = 'Done';
+        } else if (status === 'ready') {
+          circle = { background: COLORS.surface2, color: COLORS.primary, border: `2px solid ${COLORS.primary}` };
+          hint = 'Ready: check it and click Next';
         } else if (status === 'stale') {
           circle = { background: '#FFF1E8', color: COLORS.accent, border: `2px solid ${COLORS.accent}` };
           inner = <IconRefresh size={14} stroke={2.5} aria-hidden />;

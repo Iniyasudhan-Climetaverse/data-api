@@ -18,7 +18,7 @@ from app.steps import cleaning as cleaning_step
 from app.steps import json_builder as json_step
 from app.steps import mapping as mapping_step
 from app.steps import validation as validation_step
-from conftest import DATA, QUESTIONNAIRE, upload
+from conftest import DATA, QUESTIONNAIRE, complete, upload
 
 
 # ---------------------------------------------------------------- A: run() directly
@@ -45,6 +45,7 @@ def test_cleaning_run(store):
 # ---------------------------------------------------------------- B: the API
 def test_generate_409_before_validation(client, uploaded_job_id):
     client.post(f"/api/jobs/{uploaded_job_id}/json")
+    complete(client, uploaded_job_id, "json")
     r = client.post(f"/api/jobs/{uploaded_job_id}/cleaning/generate")
     assert r.status_code == 409 and "Step 4 (Data validation)" in r.json()["detail"]
     assert client.get(f"/api/jobs/{uploaded_job_id}/cleaning/script/text").status_code == 409
@@ -55,13 +56,19 @@ def test_full_run_all_six_steps(client, job_id):
     base = f"/api/jobs/{job_id}"
     assert upload(client, job_id, "questionnaire", QUESTIONNAIRE).status_code == 200
     assert upload(client, job_id, "data", DATA).status_code == 200
+    complete(client, job_id, "upload")                                    # Next on step 1
     assert client.patch(f"{base}/questions/Q11", json={"type": "OE", "variables": ["Q11"]}).status_code == 200
+    complete(client, job_id, "mapping")                                   # Next on step 2
     assert client.post(f"{base}/json").status_code == 200
+    complete(client, job_id, "json")                                      # Next on step 3
     assert client.post(f"{base}/validation/generate").status_code == 200
+    complete(client, job_id, "validation", "ambiguity")                   # Next on steps 4 and 5
 
     assert client.put(f"{base}/cleaning/instructions", json={"text": "Blank answers outside the base"}).status_code == 200
     r = client.post(f"{base}/cleaning/generate")
     assert r.status_code == 200 and r.json()["used_instructions"] is True
+    assert client.get(base).json()["steps"]["cleaning"] == "ready"
+    complete(client, job_id, "cleaning")                                  # "Finish" on step 6
 
     assert all(s == "done" for s in client.get(base).json()["steps"].values())
 
@@ -85,7 +92,9 @@ def test_full_run_all_six_steps(client, job_id):
 def test_cleaning_becomes_stale(client, uploaded_job_id):
     base = f"/api/jobs/{uploaded_job_id}"
     client.post(f"{base}/json")
+    complete(client, uploaded_job_id, "json")
     client.post(f"{base}/validation/generate")
+    complete(client, uploaded_job_id, "validation", "ambiguity")
     client.post(f"{base}/cleaning/generate")
 
     client.put(f"{base}/cleaning/instructions", json={"text": "new"})          # only step 6 goes stale

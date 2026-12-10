@@ -21,6 +21,7 @@ export function Step1Upload({ job, refresh, goToStep }: StepPageProps) {
       step={1}
       icon={<IconUpload size={26} />}
       goToStep={goToStep}
+      refresh={refresh}
       description="Upload the questionnaire and the data file. Validation rules and other source files are optional."
     >
       {job.mapping && (

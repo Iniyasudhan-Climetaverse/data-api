@@ -56,8 +56,9 @@ def test_update_question(client, uploaded_job_id):
     q = r.json()
     assert q["type"] == "OE" and q["variables"] == ["Q11"] and q["base"] == "QUAL == 1" and q["edited"] is True
 
-    # the edit is saved
+    # the edit is saved, and step 2 needs Next again
     assert client.get(f"/api/jobs/{uploaded_job_id}/questions/Q11").json()["type"] == "OE"
+    assert client.get(f"/api/jobs/{uploaded_job_id}").json()["steps"]["mapping"] == "ready"
 
 
 def test_update_question_bad_values(client, uploaded_job_id):

@@ -67,6 +67,21 @@ digits, `_ . -` become `_`). Returns a **Job**:
 ## API 4 · Delete job
 `DELETE /api/jobs/{job_id}` → `{"deleted": "<job_id>"}`
 
+## API 27 · Complete a step (the user clicked "Next")
+`POST /api/jobs/{job_id}/steps/{step}/complete` (no body), `step` = `upload`, `mapping`, `json`,
+`validation`, `ambiguity` or `cleaning` → the Job, with that step `done`.
+
+A step that runs only becomes `ready`. It becomes `done` **only** through this call
+(the UI calls it from the **Next** button, and from **Finish job** on step 6):
+
+```
+not_started --(step runs)--> ready --(API 27, "Next")--> done
+ready / done --(an earlier input changes)--> stale --(step runs again)--> ready
+```
+
+`409` when the step has not run, is `stale`, or the step before it is not `done` yet.
+The next step's work needs this step `done`; showing or downloading this step's own results only needs `ready`.
+
 ## APIs 5–8 · Step 1, upload files
 Form upload (`multipart/form-data`). Field name `file` (APIs 5–7) or `files`, repeatable (API 8).
 
@@ -78,7 +93,7 @@ Form upload (`multipart/form-data`). Field name `file` (APIs 5–7) or `files`, 
 | 8 other | `.sav`, `.csv` | `inputs/other/<file name>` (same name again = replaced) |
 
 Uploading again replaces the old file. Every upload marks steps 3–6 `stale`.
-Step 1 becomes `done` when both the questionnaire and the data file are uploaded.
+Step 1 becomes `ready` when both the questionnaire and the data file are uploaded, and `done` after API 27.
 
 Returns an **UploadResult** (API 8 returns a list of them):
 ```json
@@ -94,7 +109,8 @@ curl -F "file=@sample_data/DEMO_Questionnaire.docx" $API/jobs/$JOB/files/questio
 curl -F "file=@sample_data/DEMO_Data.sav"           $API/jobs/$JOB/files/data
 curl -F "file=@sample_data/DEMO_Rules.xlsx"         $API/jobs/$JOB/files/rules
 curl -F "files=@sample_data/DEMO_Other.csv"         $API/jobs/$JOB/files/other
-curl $API/jobs/$JOB                                  # "upload": "done"
+curl $API/jobs/$JOB                                  # "upload": "ready"
+curl -X POST $API/jobs/$JOB/steps/upload/complete    # Next -> "upload": "done"
 ```
 
 ---
@@ -137,7 +153,8 @@ Before step 1 is done, APIs 9–11 return `409 "Step 1 (Upload files) is not don
 | `variables` | list of strings | spaces trimmed, repeats removed, empty names → `400` |
 | `base` | string | empty → `400` (use `ALL` for everyone) |
 
-Returns the updated **Question** with `"edited": true`. Marks steps 3–6 `stale`.
+Returns the updated **Question** with `"edited": true`. Marks steps 3–6 `stale`, and step 2 back to `ready`
+(click Next / API 27 on step 2 again).
 
 ### Try it with curl
 ```bash
@@ -145,6 +162,7 @@ curl $API/jobs/$JOB/questions
 curl $API/jobs/$JOB/questions/Q10
 curl -X PATCH $API/jobs/$JOB/questions/Q11 -H "Content-Type: application/json" \
      -d '{"type": "OE", "variables": ["Q11"], "base": "ALL"}'
+curl -X POST $API/jobs/$JOB/steps/mapping/complete    # Next
 ```
 
 ---
@@ -159,7 +177,7 @@ They hold questions, variable names and labels only, **never respondent answers*
 | `questionnaire` | `questionnaire.json` | `{"study", "questions": [{id, order, text, type, variables, base}]}` |
 | `sav_metadata` | `sav_metadata.json` | `{"study", "file", "variables": [{name, label, type, value_labels}]}` |
 
-Needs step 2 done (else `409 "Step 2 (Check questions) is not done yet. ..."`).
+Needs step 2 done, i.e. Next clicked (else `409 "Step 2 (Check questions) is not confirmed yet. ..."`).
 Creating the JSON again marks steps 4–6 `stale`.
 
 ### API 12 · Create JSON
@@ -173,7 +191,7 @@ Creating the JSON again marks steps 4–6 `stale`.
 
 ### API 13 · Get JSON as text (copy)
 `GET /api/jobs/{job_id}/json/{kind}/text` → the file content as `text/plain`.
-`409` when step 3 is not done or is `stale`. Unknown `kind` → `400`.
+`409` when step 3 has not run or is `stale`. Unknown `kind` → `400`.
 
 ### API 14 · Download JSON
 `GET /api/jobs/{job_id}/json/{kind}/download` → the file, saved as `<study>_<kind>.json` (e.g. `DEMO_questionnaire.json`).
@@ -183,6 +201,7 @@ Creating the JSON again marks steps 4–6 `stale`.
 curl -X POST $API/jobs/$JOB/json
 curl $API/jobs/$JOB/json/questionnaire/text
 curl -OJ $API/jobs/$JOB/json/sav_metadata/download      # saves DEMO_sav_metadata.json
+curl -X POST $API/jobs/$JOB/steps/json/complete         # Next
 ```
 
 ---
@@ -195,7 +214,7 @@ it writes `<data file>_validation_report.xlsx` with the errors it finds.
 **What the LLM gets:** only an `LlmInput` = question text, variable names and labels, built from the
 step 3 JSON by `backend/app/services/llm_input.py`. Never the `.sav` file, never respondent answers.
 
-Needs step 3 done (else `409 "Step 3 (Create JSON) is not done yet. ..."`).
+Needs step 3 done, i.e. Next clicked (else `409 "Step 3 (Create JSON) is not ... yet. ..."`).
 
 ### API 15 · Save validation instructions
 `PUT /api/jobs/{job_id}/validation/instructions`  body `{"text": "Treat 98 as refused"}`
@@ -205,7 +224,7 @@ Marks steps 4–6 `stale`.
 
 ### API 16 · Generate validation.R
 `POST /api/jobs/{job_id}/validation/generate` (no body). Writes `scripts/validation.R`, then **also runs
-step 5** (ambiguity list) in the same call. Marks steps 4 and 5 `done`, step 6 `stale`.
+step 5** (ambiguity list) in the same call. Marks steps 4 and 5 `ready`, step 6 `stale`.
 Returns a **ValidationResult**:
 ```json
 {"job_id": "e5471fd31b99",
@@ -217,7 +236,7 @@ Returns a **ValidationResult**:
 `unclear` = the questions that go into the ambiguity list (step 5).
 
 ### API 17 · Get validation.R as text (copy)
-`GET /api/jobs/{job_id}/validation/script/text` → `text/plain`. `409` when step 4 is not done or `stale`.
+`GET /api/jobs/{job_id}/validation/script/text` → `text/plain`. `409` when step 4 has not run or is `stale`.
 
 ### API 18 · Download validation.R
 `GET /api/jobs/{job_id}/validation/script/download` → the file, saved as `<study>_validation.R`.
@@ -228,6 +247,7 @@ curl -X PUT $API/jobs/$JOB/validation/instructions -H "Content-Type: application
 curl -X POST $API/jobs/$JOB/validation/generate
 curl $API/jobs/$JOB/validation/script/text
 curl -OJ $API/jobs/$JOB/validation/script/download      # saves DEMO_validation.R
+curl -X POST $API/jobs/$JOB/steps/validation/complete   # Next
 ```
 
 ---
@@ -236,7 +256,7 @@ curl -OJ $API/jobs/$JOB/validation/script/download      # saves DEMO_validation.
 
 The questions the validation script could not decide on its own, for a person to decide.
 There is **no separate "generate" call**: the list is made by API 16 together with validation.R.
-So both endpoints need step 4 done (else `409 "Step 4 (Data validation) is not done yet. ..."`),
+So both endpoints need API 16 to have run (else `409 "Step 5 (Ambiguity list) is not done yet. ..."`),
 and return `409 "... is out of date ..."` after any upload, question edit or new validation instructions.
 
 Fixing a question in step 2 (API 11) and generating again (APIs 12 and 16) takes it off the list.
@@ -261,6 +281,7 @@ Sheet `Ambiguities`, columns: Question · Question text · Issue · Suggestion �
 ```bash
 curl $API/jobs/$JOB/ambiguities
 curl -OJ $API/jobs/$JOB/ambiguities/download            # saves DEMO_ambiguities.xlsx
+curl -X POST $API/jobs/$JOB/steps/ambiguity/complete    # Next
 ```
 
 ---
@@ -270,7 +291,7 @@ curl -OJ $API/jobs/$JOB/ambiguities/download            # saves DEMO_ambiguities
 Makes 3 files: `scripts/cleaning.R`, `reports/cleaning_report.xlsx`, `outputs/cleaned.sav`.
 The LLM part only gets the `LlmInput` (question text, variable names, labels) and the instructions text.
 
-Needs steps 4 and 5 done (else `409 "Step 4 (Data validation) is not done yet. ..."`).
+Needs steps 4 and 5 done, i.e. Next clicked on both (else `409 "Step 4 (Data validation) is not ... yet. ..."`).
 Questions still on the ambiguity list are not cleaned; they are listed in `warnings`.
 
 **Placeholder now:** `cleaned.sav` is an **unchanged copy** of the uploaded data file, and the
@@ -295,7 +316,7 @@ Questions still on the ambiguity list are not cleaned; they are listed in `warni
 ```
 
 ### APIs 23–26 · Copy and downloads
-All return `409` when step 6 is not done or is `stale`.
+All return `409` when step 6 has not run or is `stale`.
 
 | API | Returns | Saved as |
 |---|---|---|
@@ -312,6 +333,7 @@ curl $API/jobs/$JOB/cleaning/script/text
 curl -OJ $API/jobs/$JOB/cleaning/script/download        # DEMO_cleaning.R
 curl -OJ $API/jobs/$JOB/cleaning/report/download        # DEMO_cleaning_report.xlsx
 curl -OJ $API/jobs/$JOB/cleaning/data/download          # DEMO_cleaned.sav
+curl -X POST $API/jobs/$JOB/steps/cleaning/complete     # Finish job
 ```
 
 ---
@@ -322,10 +344,16 @@ API=http://127.0.0.1:8000/api
 JOB=$(curl -s -X POST $API/jobs -H "Content-Type: application/json" -d '{"study_name":"DEMO"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
 curl -F "file=@sample_data/DEMO_Questionnaire.docx" $API/jobs/$JOB/files/questionnaire   # step 1
 curl -F "file=@sample_data/DEMO_Data.sav"           $API/jobs/$JOB/files/data            # step 1 (+ step 2 runs)
+curl -X POST $API/jobs/$JOB/steps/upload/complete                                        # Next on step 1
 curl $API/jobs/$JOB/questions                                                            # step 2
+curl -X POST $API/jobs/$JOB/steps/mapping/complete                                       # Next on step 2
 curl -X POST $API/jobs/$JOB/json                                                         # step 3
+curl -X POST $API/jobs/$JOB/steps/json/complete                                          # Next on step 3
 curl -X POST $API/jobs/$JOB/validation/generate                                          # step 4 (+ step 5)
+curl -X POST $API/jobs/$JOB/steps/validation/complete                                    # Next on step 4
 curl $API/jobs/$JOB/ambiguities                                                          # step 5
+curl -X POST $API/jobs/$JOB/steps/ambiguity/complete                                     # Next on step 5
 curl -X POST $API/jobs/$JOB/cleaning/generate                                            # step 6
+curl -X POST $API/jobs/$JOB/steps/cleaning/complete                                      # Finish job
 curl $API/jobs/$JOB                                                                      # every step "done"
 ```

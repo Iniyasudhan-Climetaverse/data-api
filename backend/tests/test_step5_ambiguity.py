@@ -10,16 +10,20 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
+from conftest import complete
+
 
 def _generate(client, job_id):
+    complete(client, job_id, "mapping")          # Next on step 2 (again, if a question was edited)
     client.post(f"/api/jobs/{job_id}/json")
+    complete(client, job_id, "json")
     client.post(f"/api/jobs/{job_id}/validation/generate")
 
 
 def test_ambiguities_409_before_validation(client, uploaded_job_id):
     client.post(f"/api/jobs/{uploaded_job_id}/json")
     r = client.get(f"/api/jobs/{uploaded_job_id}/ambiguities")
-    assert r.status_code == 409 and "Step 4 (Data validation)" in r.json()["detail"]
+    assert r.status_code == 409 and "Step 5 (Ambiguity list)" in r.json()["detail"]
     assert client.get(f"/api/jobs/{uploaded_job_id}/ambiguities/download").status_code == 409
 
 

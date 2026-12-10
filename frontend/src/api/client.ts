@@ -6,7 +6,7 @@
 
 import type {
   AmbiguityResult, CleaningResult, Instructions, Job, JsonKind, JsonResult,
-  MappingResult, Question, QuestionUpdate, UploadResult, ValidationResult,
+  MappingResult, Question, QuestionUpdate, StepName, UploadResult, ValidationResult,
 } from './types';
 
 const BASE = '/api';
@@ -149,4 +149,7 @@ export const api = {
   downloadCleaningScript: (id: string) => download(`${job(id)}/cleaning/script/download`),    // API 24
   downloadCleaningReport: (id: string) => download(`${job(id)}/cleaning/report/download`),    // API 25
   downloadCleanedData: (id: string) => download(`${job(id)}/cleaning/data/download`),         // API 26
+
+  // ===== Any step - the user clicked "Next" (or "Finish" on step 6): mark the step done
+  completeStep: (id: string, step: StepName) => call<Job>('POST', `${job(id)}/steps/${step}/complete`),  // API 27
 };

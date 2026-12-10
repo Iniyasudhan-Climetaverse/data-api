@@ -99,7 +99,7 @@ function JobView({ jobId, step }: { jobId: string; step: number }) {
       {isLocked(job, step) ? (
         <Stack p={32} maw={700}>
           <Alert color="gray" radius="lg" title={`Step ${step} is locked`} icon={<IconLock size={20} />}>
-            Finish Step {step - 1} first.
+            Finish Step {step - 1} and click Next there first.
             <Button size="xs" variant="default" ml="sm" onClick={() => open(step - 1)}>Go to Step {step - 1}</Button>
           </Alert>
         </Stack>

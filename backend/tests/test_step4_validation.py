@@ -17,6 +17,7 @@ from app.steps import ambiguity as ambiguity_step
 from app.steps import json_builder as json_step
 from app.steps import mapping as mapping_step
 from app.steps import validation as validation_step
+from conftest import complete
 
 
 @pytest.fixture
@@ -73,6 +74,9 @@ def test_generate_409_before_json(client, uploaded_job_id):
 def test_instructions_generate_copy_download(client, uploaded_job_id):
     base = f"/api/jobs/{uploaded_job_id}/validation"
     client.post(f"/api/jobs/{uploaded_job_id}/json")
+    r = client.post(f"{base}/generate")
+    assert r.status_code == 409 and "not confirmed" in r.json()["detail"]     # Next not clicked on step 3
+    complete(client, uploaded_job_id, "json")
 
     r = client.put(f"{base}/instructions", json={"text": "Treat 98 as refused"})
     assert r.status_code == 200 and r.json() == {"text": "Treat 98 as refused"}
@@ -82,7 +86,7 @@ def test_instructions_generate_copy_download(client, uploaded_job_id):
     assert r.json()["used_instructions"] is True and r.json()["placeholder"] is True
 
     steps = client.get(f"/api/jobs/{uploaded_job_id}").json()["steps"]
-    assert steps["validation"] == "done" and steps["ambiguity"] == "done"
+    assert steps["validation"] == "ready" and steps["ambiguity"] == "ready"
 
     text = client.get(f"{base}/script/text")
     assert text.status_code == 200 and "Treat 98 as refused" in text.text
@@ -94,6 +98,7 @@ def test_instructions_generate_copy_download(client, uploaded_job_id):
 def test_new_instructions_make_steps_4_to_6_stale(client, uploaded_job_id):
     base = f"/api/jobs/{uploaded_job_id}/validation"
     client.post(f"/api/jobs/{uploaded_job_id}/json")
+    complete(client, uploaded_job_id, "json")
     client.post(f"{base}/generate")
 
     client.put(f"{base}/instructions", json={"text": "new text"})
