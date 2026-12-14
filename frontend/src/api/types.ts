@@ -14,16 +14,6 @@ export type FileKind = 'questionnaire' | 'data' | 'rules' | 'other';
 export type QuestionType = 'SR' | 'MR' | 'NUM' | 'OE' | 'GRID' | 'GRID_MR' | 'DISPLAY' | 'UNKNOWN';
 export type JsonKind = 'questionnaire' | 'sav_metadata';
 
-// The 6 steps in order, with the titles shown on screen.
-export const STEPS: { number: number; name: StepName; title: string }[] = [
-  { number: 1, name: 'upload', title: 'Upload files' },
-  { number: 2, name: 'mapping', title: 'Check questions' },
-  { number: 3, name: 'json', title: 'Create JSON' },
-  { number: 4, name: 'validation', title: 'Data validation' },
-  { number: 5, name: 'ambiguity', title: 'Ambiguity list' },
-  { number: 6, name: 'cleaning', title: 'Data cleaning' },
-];
-
 export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: 'SR', label: 'SR - single response' },
   { value: 'MR', label: 'MR - multi response' },
@@ -36,6 +26,11 @@ export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
 ];
 
 // ---------------------------------------------------------------- question.py
+export interface AnswerOption {
+  code: number | string;
+  label: string;
+}
+
 export interface Question {
   id: string;
   order: number;
@@ -43,6 +38,10 @@ export interface Question {
   type: QuestionType;
   variables: string[];
   base: string;
+  options: AnswerOption[];          // valid answers
+  special_codes: number[];          // don't know / refused / skipped, e.g. [77, 98, 99]
+  valid_range: number[] | null;     // [low, high] for number questions
+  max_choices: number | null;       // most answers allowed
   warnings: string[];
   edited: boolean;
 }
@@ -140,6 +139,8 @@ export interface UploadedFile {
   stored_path: string;
   size_bytes: number;
   uploaded_at: string;
+  summary: Record<string, string | number>;   // what step 1 found, e.g. { respondents: 300 }
+  warnings: string[];
 }
 
 export interface Job {
@@ -158,6 +159,18 @@ export interface Job {
   ambiguity_result: AmbiguityResult | null;
   cleaning_instructions: string;
   cleaning_result: CleaningResult | null;
+  cleaning_report: UploadedFile | null;       // the validation report from R (API 28)
+  cleaning_issues: CleaningIssue[];           // its problems, with the action chosen (API 29)
+}
+
+export interface CleaningIssue {
+  key: string;            // "question|variable|issue"
+  question_id: string;
+  variable: string;       // one variable, or "Q3_1..Q3_5"
+  issue: string;
+  cases: number;
+  choices: string[];      // actions that make sense here (first = default)
+  action: string;         // the action chosen
 }
 
 export interface Instructions {

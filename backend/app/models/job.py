@@ -20,6 +20,8 @@ class UploadedFile(BaseModel):
     stored_path: str          # where we saved it, relative to the job folder
     size_bytes: int
     uploaded_at: str
+    summary: dict[str, str | int | float] = Field(default_factory=dict)   # what step 1 found, e.g. {"respondents": 300}
+    warnings: list[str] = Field(default_factory=list)
 
 
 def _all_not_started() -> dict[StepName, StepStatus]:
@@ -55,6 +57,28 @@ class Job(BaseModel):
     # Step 6 - cleaning outputs (+ the person's instructions for the LLM)
     cleaning_instructions: str = ""
     cleaning_result: CleaningResult | None = None
+    # Step 6 - the validation report from R (optional) and the action chosen for each problem in it
+    cleaning_report: UploadedFile | None = None
+    cleaning_issues: list["CleaningIssue"] = Field(default_factory=list)
+
+
+class CleaningIssue(BaseModel):
+    """One problem from the validation report (e.g. Q2 · Answered but not asked) and what to do about it."""
+    key: str                       # "question|variable|issue", unique in the report
+    question_id: str
+    variable: str                  # one variable, or "Q3_1..Q3_5" for a multi-choice question
+    issue: str                     # as written by validation.R
+    cases: int                     # number of respondents with this problem
+    choices: list[str]             # actions that make sense here (first = default)
+    action: str                    # the action chosen
+
+
+class CleaningActions(BaseModel):
+    """Body of PUT .../cleaning/actions: {"actions": {"<key>": "<action>", ...}}. Send only what changes."""
+    actions: dict[str, str] = Field(default_factory=dict)
+
+
+Job.model_rebuild()
 
 
 class JobCreate(BaseModel):

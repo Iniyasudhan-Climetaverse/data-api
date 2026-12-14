@@ -9,6 +9,7 @@ If the real step 3 class writes a different JSON layout, change only this file.
 from __future__ import annotations
 
 import json
+import re
 
 from app.core.errors import ConflictError
 from app.models.job import JobContext
@@ -24,9 +25,18 @@ def build_llm_input(job: JobContext) -> LlmInput:
     questionnaire = json.loads(questionnaire_file.read_text(encoding="utf-8"))
     metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
 
+    questions = questionnaire.get("questions", [])
+
+    # Only the variables the questions use, plus the ones named in a base (routing).
+    # Variables with personal details (role "personal", e.g. e-mail, phone) are never sent.
+    wanted = {name for q in questions for name in q.get("variables", [])}
+    for q in questions:
+        wanted.update(re.findall(r"\b[A-Za-z_][A-Za-z0-9_.]*\b", q.get("base", "")))
+    variables = [v for v in metadata.get("variables", []) if v.get("name") in wanted and v.get("role") != "personal"]
+
     # model_validate keeps only the fields listed in LlmQuestion / LlmVariable; anything else is dropped.
     return LlmInput(
         study_name=job.study_name,
-        questions=[LlmQuestion.model_validate(q) for q in questionnaire.get("questions", [])],
-        variables=[LlmVariable.model_validate(v) for v in metadata.get("variables", [])],
+        questions=[LlmQuestion.model_validate(q) for q in questions],
+        variables=[LlmVariable.model_validate(v) for v in variables],
     )

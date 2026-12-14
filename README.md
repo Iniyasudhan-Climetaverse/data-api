@@ -1,66 +1,24 @@
-# NORC DVC – Data Validation & Cleaning (backend)
+# NORC DVC – Data Validation & Cleaning
 
-FastAPI + Pydantic backend for the 6-step DVC workflow, and its UI in `frontend/` (see `frontend/README.md`).
+Upload a questionnaire (.docx) and a data file (.sav). The app links every question to its data
+variables, writes a validation script (`validation.R`), lists the questions a person must decide,
+and cleans the data (cleaned `.sav`, cleaning report, `cleaning.R`).
+FastAPI backend in `backend/`, React UI in `frontend/` (see `frontend/README.md`).
 
 ```
 STEP 1 Upload files  ->  STEP 2 Check questions  ->  STEP 3 Create JSON
   ->  STEP 4 Data validation (validation.R)  ->  STEP 5 Ambiguity list  ->  STEP 6 Data cleaning
 ```
 
-Each step needs the one before it. The logic of every step is a **placeholder (Dummy class)** for now.
-The real classes will be pasted into the step files later (see "Plugging in a real class").
+Every step works for **any** questionnaire and data file (nothing is written for one study).
+The AI (OpenAI) is optional and only ever gets question text, variable names and labels:
+**never respondents' answers**.
 
-## Folders and files
+---
 
-```
-norc-dvc-project/
-  README.md                       this file
-  backend/
-    main.py                       starts the server (wires settings -> ApiContext -> routes)
-    requirements.txt              Python packages
-    .env.example                  settings template (copy to .env)
-    pytest.ini                    test settings
-    app/
-      config.py                   Settings: every environment variable is read here
-      core/errors.py              BadRequestError 400 / NotFoundError 404 / ConflictError 409
-      api/routes.py               ALL endpoints, each under "# ===== API n: NAME ====="
-      models/
-        enums.py                  StepName, StepStatus, FileKind, QuestionType, JsonKind (fixed value lists)
-        question.py               Question, QuestionUpdate
-        llm.py                    LlmInput: the ONLY data an LLM may get (questions, names, labels)
-        results.py                one Result model per step (UploadResult ... AmbiguityResult)
-        job.py                    Job, UploadedFile, Instructions, JobContext
-      services/
-        jobs.py                   JobStore: job folders on disk + step status rules
-        uploads.py                save_upload(): safe file saving (type, size, signature)
-        llm_input.py              build_llm_input(): step 3 JSON -> LlmInput (never opens the .sav)
-      steps/                      ONE FILE PER STEP  <- real logic gets pasted here
-        upload.py                 step 1
-        mapping.py                step 2
-        json_builder.py           step 3
-        validation.py             step 4
-        ambiguity.py              step 5 (runs in the same call as step 4)
-        cleaning.py               step 6
-    tests/
-      conftest.py                 shared test setup (temporary DATA_DIR, sample files)
-      test_step1_upload.py        step 1 tests
-      test_step2_mapping.py       step 2 tests
-      test_step3_json.py          step 3 tests
-      test_step4_validation.py    step 4 + 5 logic tests
-      test_step5_ambiguity.py     step 5 endpoint tests
-      test_step6_cleaning.py      step 6 tests + a full run of all 6 steps
-  frontend/                       the UI (Vite + React + TypeScript + Mantine), see frontend/README.md
-  docs/API_USAGE.md               every endpoint, with curl examples
-  sample_data/                    FICTIONAL demo study (never put real client data here)
-    DEMO_Questionnaire.docx       questionnaire           (step 1, required)
-    DEMO_Data.sav                 data file, 300 cases    (step 1, required)
-    DEMO_Rules.xlsx               validation rules        (step 1, optional)
-    DEMO_Other.csv                other source file       (step 1, optional)
-    PLANTED_ERRORS.txt            errors planted in DEMO_Data.sav on purpose
-  tools/make_sample_inputs.py     rebuilds DEMO_Rules.xlsx and DEMO_Other.csv
-```
+## 1. Install (once)
 
-## Run it (Windows, Python 3.11+)
+You need **Python 3.11+** and **Node.js 18+**. Optional: **R** (to run the scripts the app makes).
 
 ```
 cd backend
@@ -68,94 +26,172 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
-python main.py                    # http://127.0.0.1:8000/docs
-```
-Behind a company proxy, if pip shows `CERTIFICATE_VERIFY_FAILED`, use:
-`pip install --use-feature=truststore -r requirements.txt` (uses the Windows certificate store).
 
-Run the tests (from `backend/`): `python -m pytest -q`
-
-## How a request flows
-
-```
-routes.py                      services/jobs.py               steps/<step>.py
----------                      ----------------               ---------------
-1 load job          ------->   store.get(job_id)
-2 check prev. step  ------->   store.require_step(...)    (409 if not done / stale)
-3 run the step      ------------------------------------>   run(job_context, ...) -> <Step>Result
-4 save              ------->   store.mark_done / save
-5 return the result
+cd ..\frontend
+npm install
 ```
 
-## Where each job's files go
+* Company network and pip shows `CERTIFICATE_VERIFY_FAILED`? Use
+  `pip install --use-feature=truststore -r requirements.txt`.
+* The AI (optional): open `backend\.env` and set your key. Without a key everything still works with rules only.
+  ```
+  OPENAI_API_KEY=sk-...your real key...
+  OPENAI_MODEL=gpt-4.1-mini
+  ```
+* Never commit `backend\.env`; it is in `.gitignore`.
+
+## 2. Start (every time) – two terminals
 
 ```
-DATA_DIR/jobs/<job_id>/
-  job.json     status of each step, uploaded files, ...
-  inputs/      questionnaire.docx, data.sav, rules.xlsx, other/<files>
-  json/        step 3
-  scripts/     step 4 and 6 (.R)
-  reports/     step 5 and 6 (.xlsx)
-  outputs/     step 6 cleaned .sav
+Terminal 1:  cd backend   then  .venv\Scripts\activate   then  python main.py      (API on http://127.0.0.1:8000)
+Terminal 2:  cd frontend  then  npm run dev                                          (app on http://localhost:5173)
 ```
+After changing `backend\.env` or backend code, stop the backend (Ctrl+C) and start it again.
+
+## 3. Check the whole flow in the app, with the sample files
+
+Use the fictional files in `sample_data\`. `PLANTED_ERRORS.txt` lists the mistakes hidden in the data on purpose.
+
+| # | Where | Do this | You should see |
+|---|---|---|---|
+| 1 | Start page | Type a study name, e.g. `Health_W1`, click **Start study** | Data validation → **Files** |
+| 2 | Files | Questionnaire: **Choose file** → `DEMO_Questionnaire.docx`. Data file → `DEMO_Data.sav` | "12 questions found …" and "300 respondents · 34 variables …" under the files |
+| 3 | Files | Optional: rules `DEMO_Rules.xlsx`, other `DEMO_Other.csv`. Click **Go to mapping** | Files ✓ |
+| 4 | Mapping | Look at the table: every question has its variable(s) and **Mapped** | 12 questions, 0 to check. Click **Go to Logic & R** |
+| 5 | Logic & R | Click questions on the left. Open **Q3** | "1 GP visit … 5 Mental health", "Up to 3 answers", 5 variables. Click **Go to script** |
+| 6 | Script | Optional: type instructions in **Instructions for the AI**, click **Save instructions** | "Saved · used in the next script" |
+| 7 | Script | Click **Generate validation script** | `validation.R` shown, with a part per question (`# ---- Q2: …`) |
+| 8 | Script | **Download script**, the JSON files and (if listed) the ambiguity list. Click **Go to data cleaning** | Data cleaning opens |
+| 9 | Data cleaning · Files | Optional: upload the `DEMO_Data_validation_report.xlsx` that `validation.R` wrote in R (section 4). Click **Go to cleaning actions** | "82 problems · 31 groups · 11 questions" under the file |
+| 10 | Cleaning actions | One row per problem with its cases. Pick an action, e.g. AGE "Outside the range 18-99" → **Set to the nearest end of the range** (saved at once). Without a report: the default rules are used | each choice is saved; **Go to merge** → **Go to outputs** → **Go to script** (Merge and Outputs are "Coming soon") |
+| 11 | Cleaning Script | Optional instructions, then **Generate cleaning script** | `cleaning.R`, **Cleaning report** and **Cleaned data** with sizes |
+| 12 | Cleaning Script | Download all three, click **Finish job** | Start page shows the study as **Finished** |
+
+### What the outputs should contain (sample files)
+
+| File | Check |
+|---|---|
+| `<study>_questionnaire.json` | 12 questions; AGE has `"valid_range": [18, 99]`; Q10 base `MODE_START == 2` |
+| `<study>_sav_metadata.json` | 34 variables with labels and value labels, **no answers**; each has a role (answer / system / helper / personal) |
+| `<study>_validation.R` | Run it in R (RStudio: open, **Source**, pick `DEMO_Data.sav`). It writes `DEMO_Data_validation_report.xlsx` |
+| `DEMO_Data_validation_report.xlsx` | Sheet **Summary** / **Issues**: AGE outside 18-99 (2), Q1 code not allowed, Q2 answered but not asked, Q3 more than 3 selected, Q10 answered but not asked, duplicate ids if any … (see `PLANTED_ERRORS.txt`) |
+| `<study>_cleaning_report.xlsx` | **Changes** (what was set to blank and how many cases), **Flags** (looked at, not changed), **Not cleaned**, **Info** |
+| `<study>_cleaned.sav` | Open in SPSS or R: case 10012 Q1 blank, 10002 Q2 blank, 10016 Q10 blank; AGE of 10006 / 10008 blank (default) or 18 / 99 ("nearest end of the range" chosen). Labels and value labels unchanged |
+| `<study>_cleaning.R` | The same cleaning as R code, to repeat or adapt it |
+
+### With your own files
+Same steps. Large files are fine (up to 1 GB). Expect: reading a large questionnaire ~10 s, the cleaning
+of a large data file (e.g. 15,000 cases × 2,000 variables) about 2 minutes. Questions marked **Check**
+on Mapping, and the ambiguity list, show what a person still has to decide.
+
+---
+
+## 4. Run the R scripts
+
+**Install R (once):** `winget install RProject.R` (or https://cran.r-project.org → Download R for Windows → base).
+Optional editor: `winget install Posit.RStudio`.
+
+**Make `Rscript` work in PowerShell (once)** - change `4.6.2` to the version you installed
+(see `C:\Program Files\R\`), then open a NEW PowerShell window:
+```
+[Environment]::SetEnvironmentVariable("Path", $env:Path + ";C:\Program Files\R\R-4.6.2\bin", "User")
+Rscript --version
+```
+Without that, call it with the full path: `& "C:\Program Files\R\R-4.6.2\bin\Rscript.exe" --version`.
+
+**Install the 2 packages the scripts use (once)** - into your own R library (no admin rights needed):
+```
+Rscript -e "lib <- Sys.getenv('R_LIBS_USER'); dir.create(lib, recursive = TRUE, showWarnings = FALSE); install.packages(c('haven','writexl'), lib = lib, repos = 'https://cloud.r-project.org')"
+Rscript -e "library(haven); library(writexl); cat('OK\n')"
+```
+(`'lib' is not writable` means you skipped the `lib = ...` part. Company network SSL error: add
+`options(download.file.method='wininet');` at the start of the first command.)
+
+**Run them**
+* RStudio: open `<study>_validation.R`, click **Source**, pick the .sav file. Same for `<study>_cleaning.R`.
+* Terminal: in each script set `data_file <- "D:/R-test/DEMO_Data.sav"` (forward slashes), then
+  ```
+  cd D:\R-test
+  Rscript <study>_validation.R      -> "Done. NN problems written to ..._validation_report.xlsx"
+  Rscript <study>_cleaning.R        -> "Done. Cleaned file: ..._cleaned.sav"
+  ```
+Checked on 2026-12-12 with R 4.6.2: both scripts run, the report finds every planted error, and the
+R-cleaned file is identical to the app's cleaned file.
+
+## How each step works
+
+| Step | File | What it does |
+|---|---|---|
+| 1 Upload | `steps/upload.py` | Opens the file and reports what is in it (questions found, respondents, variables, warnings). The .sav is read for its **metadata only**. |
+| 2 Mapping | `steps/mapping.py` | Finds the questions (`services/questionnaire_parser.py`: ids, type tags `[SP] [MP] [NUMBOX ACCEPT a-b] …`, routing `SHOW IF …`, answer lists), links them to variables (exact, `Q3_1…`, `QC1C1…`, `QA7_S1…`; helper variables like `_ORDC`, `_RAN` left out), reads valid / special codes from the value labels, turns routing into R. The AI only fills what is still open. |
+| 3 JSON | `steps/json_builder.py` | Writes `questionnaire.json` and `sav_metadata.json` (names, labels, value labels, roles). |
+| 4 Validation | `steps/validation.py` | Writes `validation.R`: blank but asked, answered but not asked, codes, ranges, multi-choice counts, straightlining, duplicate ids. The AI adds checks from your instructions; each is tested first (brackets, unsafe commands, unknown names). |
+| 5 Ambiguity | `steps/ambiguity.py` | Lists what step 4 could not check, with a suggestion, in `ambiguities.xlsx`. |
+| 6 Cleaning | `steps/cleaning.py` | **With the validation report** (from R, uploaded on Data cleaning · Files): does the action chosen for each problem, for exactly the respondents the report lists (`services/validation_report.py`). **Without it**: cleans the data in Python (`services/r_eval.py` reads the R conditions exactly like R): blanks answers not asked, codes not allowed, values outside the range; flags (does not change) blank-but-asked and too many choices; skips questions on the ambiguity list. Writes the cleaned .sav, the report and `cleaning.R`. |
+
+To support a new questionnaire layout, add a pattern to `ID_PATTERNS` or a tag to `TYPE_TAGS` in
+`services/questionnaire_parser.py`. To change a step, edit the class between the
+`PASTE REAL CLASS` lines of its file; keep `run()`'s name, inputs and Result model.
+
+## The AI never sees respondent data
+
+* `services/llm.py` is the only place that calls OpenAI.
+* Steps 4 and 6 get an `LlmInput` built by `services/llm_input.py` from the step 3 JSON: the questions, the
+  variables they use, their labels. Variables with personal details (e-mail, phone, names …) are never sent.
+* Only step 6 opens the answers (`sav_reader.read_data`), for the cleaning itself, never for a prompt.
+* AI suggestions are always marked ("suggested by the AI", "written by the AI – please review").
+
+## Folders and files
+
+```
+backend/
+  main.py                       starts the server
+  requirements.txt              Python packages
+  .env.example                  settings template (copy to .env)
+  app/
+    config.py                   every setting (.env) is read here
+    api/routes.py               ALL endpoints, each under "# ===== API n: NAME ====="
+    models/                     enums, question, llm (what the AI may see), results, job
+    services/
+      jobs.py                   job folders on disk + step status rules
+      uploads.py                safe file saving (type, size, signature)
+      docx_reader.py            any .docx -> lines (text, colour, style, tables)
+      sav_reader.py             .sav metadata (no answers); answers only for cleaning; writes the cleaned .sav
+      questionnaire_parser.py   finds the questions in any layout (patterns at the top)
+      llm.py                    the only OpenAI call
+      llm_input.py              what the AI may see
+      r_check.py                quick checks of R code (brackets, quotes, unsafe commands)
+      r_eval.py                 evaluates R conditions in Python, like R
+      validation_report.py      reads the validation report from R; the actions per problem
+    steps/                      ONE FILE PER STEP (see the table above)
+frontend/                       the UI (client mockup look), see frontend/README.md
+docs/API_USAGE.md               every endpoint, with curl examples
+sample_data/                    FICTIONAL demo study (never put real client data here)
+tools/                          make_sample_inputs.py, extract_mockup_assets.py
+```
+
+Each job lives in `backend/data/jobs/<job_id>/` (`inputs/`, `json/`, `scripts/`, `reports/`, `outputs/`).
+`backend/data/` holds client files: it is in `.gitignore`, never commit it.
 
 ## Step status
 
 | Status | Meaning |
 |---|---|
 | `not_started` | never run |
-| `ready` | run, results are there, waiting for the user to click **Next** |
-| `done` | the user clicked **Next** (API 27): confirmed and up to date |
+| `ready` | run, results are there, waiting for the user to click **Go to …** (Next) |
+| `done` | the user clicked **Go to …** (API 27): confirmed and up to date |
 | `stale` | had results, but an earlier input changed: run it again |
 
-* **Only the Next button marks a step `done`** (API 27, `POST /api/jobs/{id}/steps/{step}/complete`; "Finish job" on step 6).
-* A step whose previous step is not `done` returns **409** with a message naming that step.
-* A step's own results can be shown and downloaded while it is `ready` or `done`.
-* Any upload or question edit marks steps 3–6 `stale`.
-* Step 1 is `ready` once the questionnaire **and** the data file are uploaded.
-* Step 2 runs on its own at that moment (`ready`), and again when either of those two is uploaded again (edits are then lost).
-* Editing a question puts step 2 back to `ready`: click Next on step 2 again.
-* Step 5 runs in the same call as step 4 (API 16).
-* Saving validation instructions marks steps 4–6 `stale`; saving cleaning instructions marks step 6 `stale`.
+* Only the **Go to …** buttons mark a step `done`. A step whose previous step is not `done` returns **409**.
+* Any upload or question edit makes steps 3–6 `stale`. Saving instructions makes their script `stale`.
+* Step 2 runs on its own once both required files are uploaded; step 5 runs with step 4.
 
-## The LLM never sees respondent data
+## Problems?
 
-Steps 4 and 6 get an `LlmInput` (question text, variable names, labels), built from the step 3 JSON
-by `services/llm_input.py`. Only the fields listed in `models/llm.py` survive; anything else is dropped.
-
-## Plugging in a real class
-
-Every file in `backend/app/steps/` looks like this:
-
-```python
-# ======== PASTE REAL CLASS BELOW THIS LINE ========
-class DummyUpload:            # placeholder
-    ...
-# ======== PASTE REAL CLASS ABOVE THIS LINE ========
-
-def run(job: JobContext, ...) -> UploadResult:
-    output = DummyUpload().check(...)       # <- change only this call
-    return UploadResult(..., placeholder=True)   # <- and set placeholder=False
-```
-
-### Every step's run() (do not change these lines)
-
-| File | run() | Returns | Writes |
-|---|---|---|---|
-| `upload.py` | `run(job, kind, path, original_name)` | `UploadResult` | – |
-| `mapping.py` | `run(job)` | `MappingResult` | – |
-| `json_builder.py` | `run(job, questions)` | `JsonResult` | `json/questionnaire.json`, `json/sav_metadata.json` |
-| `validation.py` | `run(job, llm_input, instructions)` | `ValidationResult` | `scripts/validation.R` |
-| `ambiguity.py` | `run(job, llm_input, validation)` | `AmbiguityResult` | `reports/ambiguities.xlsx` |
-| `cleaning.py` | `run(job, llm_input, instructions, ambiguities)` | `CleaningResult` | `scripts/cleaning.R`, `reports/cleaning_report.xlsx`, `outputs/cleaned.sav` |
-
-`job` is a `JobContext` (folders + uploaded file paths). `llm_input` is an `LlmInput` (no respondent data).
-
-### Steps
-
-1. Paste the real class between the two PASTE lines (delete the Dummy class if you like).
-2. Inside `run()`, call the new class instead of the Dummy.
-3. Keep `run()`'s name, inputs and Result model the same, and set `placeholder=False`.
-4. Run the tests: `python -m pytest -q`.
-
-Routes never import the classes, so nothing else changes.
+| You see | Do this |
+|---|---|
+| "The AI could not be used: the OpenAI key … is not valid" | Put the real key in `backend\.env`, restart the backend |
+| "OpenAI could not be reached (network or firewall)" | Check the network / proxy; `truststore` is installed for company certificates |
+| `CERTIFICATE_VERIFY_FAILED` during `pip install` | `pip install --use-feature=truststore -r requirements.txt` |
+| A question shows **Check** / **Not in data** | Fix its type, variables or base on **Logic & R**, then generate again |
+| R says a package is missing | The scripts install `haven` and `writexl` themselves; allow it once |

@@ -9,7 +9,7 @@ All endpoints are in `backend/app/api/routes.py`, under `# ===== API n: NAME ===
 `409` steps done in the wrong order (the message names the missing step) · `500` unexpected.
 A bad request body (for example an unknown question type) is also a `400` with a readable `detail`.
 
-`placeholder: true` in a result means it came from a Dummy class, not the real logic.
+`placeholder` is `false` for every step now (all steps use their real class). `true` would mean a stand-in class.
 
 | # | Method and path | Step | What it does |
 |---|---|---|---|
@@ -98,7 +98,7 @@ Step 1 becomes `ready` when both the questionnaire and the data file are uploade
 Returns an **UploadResult** (API 8 returns a list of them):
 ```json
 {"job_id": "6450c5e50b81", "kind": "data", "file_name": "DEMO_Data.sav", "size_bytes": 94855,
- "summary": {"variables": 58, "respondents": 300}, "warnings": [], "placeholder": true}
+ "summary": {"variables": 58, "respondents": 300}, "warnings": [], "placeholder": false}
 ```
 
 ### Try it with curl (from the `norc-dvc-project` folder, Git Bash)
@@ -136,8 +136,8 @@ Before step 1 is done, APIs 9–11 return `409 "Step 1 (Upload files) is not don
     {"id": "Q2", "order": 5, "text": "How often did you visit a clinic last year?", "type": "SR",
      "variables": ["Q2"], "base": "Q1 %in% c(1, 2)", "warnings": [], "edited": false}
   ],
-  "warnings": ["Variables Q5_ORDM1, RAN_SPLIT are in the data but not in any question (sample warning)."],
-  "placeholder": true
+  "warnings": ["Variables Q5_ORDM1, RAN_SPLIT are in the data but not in any question ."],
+  "placeholder": false
 }
 ```
 
@@ -153,8 +153,7 @@ Before step 1 is done, APIs 9–11 return `409 "Step 1 (Upload files) is not don
 | `variables` | list of strings | spaces trimmed, repeats removed, empty names → `400` |
 | `base` | string | empty → `400` (use `ALL` for everyone) |
 
-Returns the updated **Question** with `"edited": true`. Marks steps 3–6 `stale`, and step 2 back to `ready`
-(click Next / API 27 on step 2 again).
+Returns the updated **Question** with `"edited": true`. Marks steps 3–6 `stale`. Step 2 keeps its status (questions are also edited on the Logic & R tab).
 
 ### Try it with curl
 ```bash
@@ -186,7 +185,7 @@ Creating the JSON again marks steps 4–6 `stale`.
 {"job_id": "caea3e756369",
  "files": [{"name": "questionnaire.json", "size_bytes": 3246}, {"name": "sav_metadata.json", "size_bytes": 8762}],
  "question_count": 14, "variable_count": 34,
- "warnings": ["Q11: type is still UNKNOWN."], "placeholder": true}
+ "warnings": [], "placeholder": false}
 ```
 
 ### API 13 · Get JSON as text (copy)
@@ -231,7 +230,7 @@ Returns a **ValidationResult**:
  "script": {"name": "validation.R", "size_bytes": 8588},
  "sections": 12, "used_instructions": true,
  "unclear": [{"question_id": "Q11", "reason": "Type or data variables unknown, no checks written."}],
- "warnings": [], "placeholder": true}
+ "warnings": [], "placeholder": false}
 ```
 `unclear` = the questions that go into the ambiguity list (step 5).
 
@@ -270,7 +269,7 @@ Fixing a question in step 2 (API 11) and generating again (APIs 12 and 16) takes
             "suggestion": "Set the type and variables in step 2, or confirm the rule here (sample suggestion).",
             "decision": ""}],
  "report": {"name": "ambiguities.xlsx", "size_bytes": 5400},
- "placeholder": true}
+ "placeholder": false}
 ```
 
 ### API 20 · Download ambiguities.xlsx
@@ -294,8 +293,8 @@ The LLM part only gets the `LlmInput` (question text, variable names, labels) an
 Needs steps 4 and 5 done, i.e. Next clicked on both (else `409 "Step 4 (Data validation) is not ... yet. ..."`).
 Questions still on the ambiguity list are not cleaned; they are listed in `warnings`.
 
-**Placeholder now:** `cleaned.sav` is an **unchanged copy** of the uploaded data file, and the
-"cases affected" numbers in the report are sample numbers.
+`cleaned.sav` is the really cleaned data (same variables, labels and missing codes); the report counts the
+real cases changed. Sheets: Changes, Flags (looked at, not changed), Not cleaned, Info.
 
 ### API 21 · Save cleaning instructions
 `PUT /api/jobs/{job_id}/cleaning/instructions`  body `{"text": "Blank answers outside the base"}`
@@ -312,7 +311,7 @@ Questions still on the ambiguity list are not cleaned; they are listed in `warni
               "action": "Set to blank when not in base (Q1 %in% c(1, 2))", "cases_affected": 1}],
  "used_instructions": true,
  "warnings": ["Q10: still on the ambiguity list, not cleaned."],
- "placeholder": true}
+ "placeholder": false}
 ```
 
 ### APIs 23–26 · Copy and downloads
@@ -357,3 +356,38 @@ curl -X POST $API/jobs/$JOB/cleaning/generate                                   
 curl -X POST $API/jobs/$JOB/steps/cleaning/complete                                      # Finish job
 curl $API/jobs/$JOB                                                                      # every step "done"
 ```
+
+---
+
+## API 28 · Upload the validation report (optional, step 6)
+`POST /api/jobs/{job_id}/cleaning/report` (form field `file`, `.xlsx`) → the Job.
+The `<data file>_validation_report.xlsx` that `validation.R` wrote in R (sheet `Issues` with the columns
+`Id, Question, Variable, Issue`). Its problems are grouped by question + variable + issue into
+`job.cleaning_issues`, each with `cases`, the `choices` that make sense and the chosen `action` (the first
+choice by default). Needs steps 4 and 5 done (else 409). Not a validation report → 400. Makes step 6 `stale`.
+The respondent ids stay on the server (`inputs/cleaning_issues.json`) and are never sent to the AI.
+
+```bash
+curl -F "file=@DEMO_Data_validation_report.xlsx" $API/jobs/$JOB/cleaning/report
+```
+
+## API 29 · Choose the cleaning action per problem
+`PUT /api/jobs/{job_id}/cleaning/actions` body `{"actions": {"<key>": "<action>"}}` → the Job.
+`<key>` is `question|variable|issue` from `cleaning_issues`; `<action>` must be one of that problem's `choices`
+(else 400). Makes step 6 `stale`. The next API 22 does exactly these actions, for exactly the respondents
+in the report; without a report it uses the default rules.
+
+| Problem | Choices (first = default) |
+|---|---|
+| Answered / selected but not asked | Set to blank · Keep as it is · Flag only |
+| Outside the range | Set to blank · Set to the nearest end of the range · Keep as it is · Set to <special code> |
+| Code not allowed | Set to blank · Keep as it is · Set to <special code> |
+| Blank but asked / nothing selected | Flag only · Set to <special code> |
+| More than N selected · straightlining | Flag only · Set to blank |
+| Duplicate respondent id | Flag only · Drop the later duplicate |
+
+```bash
+curl -X PUT $API/jobs/$JOB/cleaning/actions -H "Content-Type: application/json" \
+     -d '{"actions": {"AGE|AGE|Outside the range 18-99": "Set to the nearest end of the range"}}'
+```
+

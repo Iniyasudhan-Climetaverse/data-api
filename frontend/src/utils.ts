@@ -14,12 +14,6 @@ export function formatDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
-/** "questions_found" -> "Questions found" */
-export function labelOf(key: string): string {
-  const text = key.replace(/_/g, ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /**
  * Copy text to the clipboard. Returns true when it worked.
  * First the classic way (works right away inside a click), then the newer clipboard API.

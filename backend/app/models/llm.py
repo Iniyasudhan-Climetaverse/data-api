@@ -13,12 +13,21 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
+class LlmOption(BaseModel):
+    code: float | int | str
+    label: str = ""
+
+
 class LlmQuestion(BaseModel):
     id: str
     text: str = ""
     type: str = "UNKNOWN"
     variables: list[str] = Field(default_factory=list)
     base: str = "ALL"
+    options: list[LlmOption] = Field(default_factory=list)       # answer list from the questionnaire / labels
+    special_codes: list[float | int] = Field(default_factory=list)
+    valid_range: list[float | int] | None = None
+    max_choices: int | None = None
 
 
 class LlmVariable(BaseModel):
@@ -26,6 +35,7 @@ class LlmVariable(BaseModel):
     label: str = ""
     type: str = ""
     value_labels: dict[str, str] = Field(default_factory=dict)   # code -> label, e.g. {"1": "Male"}
+    missing_values: list[float | int | str] = Field(default_factory=list)
 
 
 class LlmInput(BaseModel):

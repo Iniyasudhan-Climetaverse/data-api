@@ -3,8 +3,10 @@ uvicorn[standard]>=0.29
 python-multipart>=0.0.9   # needed by FastAPI for file uploads
 pydantic>=2.6
 python-dotenv>=1.0        # reads backend/.env
-openpyxl>=3.1             # writes the .xlsx files (ambiguities, cleaning report)
+openpyxl>=3.1             # reads/writes the .xlsx files (rules, ambiguities, cleaning report)
+python-docx>=1.1          # reads the questionnaire (.docx)
+pyreadstat>=1.2           # reads/writes SPSS data files (.sav)
+pandas>=2.2               # the answers in memory while cleaning (step 6)
+openai>=1.40              # the LLM used in steps 2, 4 and 6 (only question text, names and labels)
+truststore>=0.9           # lets Python use the company's HTTPS certificates (for OpenAI)
 
-# tests
-pytest>=8.0
-httpx>=0.27               # used by FastAPI's TestClient

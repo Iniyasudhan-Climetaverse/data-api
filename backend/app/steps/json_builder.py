@@ -1,12 +1,15 @@
 """
 STEP 3 - CREATE JSON
 
-Writes 2 files into job.json_dir:
-    questionnaire.json   the reviewed questions from step 2 (id, text, type, variables, base)
-    sav_metadata.json    the data file's variables: name, label, type, value labels
+Writes 2 files into job.json_dir, for any study:
+    questionnaire.json   the reviewed questions from step 2 (with a person's edits):
+                         id, text, type, variables, base, answer options, special codes, range, most answers
+    sav_metadata.json    every variable of the data file: name, label, type, value labels, missing codes,
+                         which question it belongs to, and its role (answer / system / helper / personal)
 
-RULE: these files hold questions, variable names and labels ONLY.
-      NEVER respondent answers. Steps 4 and 6 send them to the LLM.
+RULE: these files hold questions, variable names and labels ONLY. NEVER respondent answers:
+      the data file is read with read_metadata(), which does not load any answers.
+      Steps 4 and 6 build the AI's input from these files (services/llm_input.py).
 
     Input : job (JobContext) - uses job.data_path, job.json_dir
             questions        - the reviewed questions (step 2, with a person's edits)
@@ -15,75 +18,119 @@ RULE: these files hold questions, variable names and labels ONLY.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from app.models.job import JobContext
 from app.models.question import Question
 from app.models.results import JsonResult, OutputFile
+from app.services.sav_reader import SavMeta, read_metadata
+
+# Same reminders as step 1/2: names of helper variables and of variables with personal details.
+HELPER_RE = re.compile(
+    r"(_ORD[A-Z]*\d*|_RAN[DO]*\d*|_PR|_SKIP\d*|_DUM\d*|_TIMER?\d*|_FLAG\d*|_ORDER\d*|_ROT\d*|_SHOWN?\d*|_DISP\d*)$",
+    re.IGNORECASE,
+)
+PERSONAL_RE = re.compile(r"e-?mail|phone|address|first_?name|last_?name|surname|\bdob\b|birth|\bip\b|zip", re.IGNORECASE)
+R_WORDS = {"c", "is", "na", "is.na", "in", "TRUE", "FALSE", "NA", "ALL"}
+
+
+def _key(code) -> str:
+    """JSON keys are text: 1.0 -> "1", 2.5 -> "2.5", "A" -> "A"."""
+    if isinstance(code, float) and code.is_integer():
+        return str(int(code))
+    return str(code)
+
+
+def _number(value):
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
 
 
 # ======== PASTE REAL CLASS BELOW THIS LINE ========
-class DummyJsonBuilder:
-    """
-    PLACEHOLDER. questionnaire.json is made from the questions it gets.
-    sav_metadata.json is SAMPLE metadata (the .sav file is not opened).
-    """
+class JsonBuilder:
+    """Turns the reviewed questions + the data file's metadata into the two JSON files."""
 
-    # Sample value labels for the DEMO study
-    SCALE5 = {"1": "Strongly disagree", "2": "Disagree", "3": "Neither", "4": "Agree", "5": "Strongly agree"}
-    VALUE_LABELS = {
-        "S1": {"1": "Male", "2": "Female", "3": "Other"},
-        "Q1": {"1": "Excellent", "2": "Good", "3": "Fair", "4": "Poor"},
-        "Q2": {"1": "Never", "2": "1-2 times", "3": "3-5 times", "4": "More than 5 times"},
-        "Q10": {"1": "Yes", "2": "No", "3": "Not sure"},
-        "MODE_START": {"1": "CATI", "2": "CAWI"},
-        "QUAL": {"1": "Qualified Complete", "2": "Not Qualified", "3": "In progress"},
-    }
-    # Variables in the data that belong to no question
-    SYSTEM_VARIABLES = [
-        ("CaseId", "Respondent id", "numeric"),
-        ("MODE_START", "Interview mode", "numeric"),
-        ("QUAL", "Qualification status", "numeric"),
-        ("Duration", "Interview length in minutes", "numeric"),
-        ("Q5_ORDM1", "Q5 statement order", "numeric"),
-        ("RAN_SPLIT", "Random split", "numeric"),
-    ]
+    def build(self, study_name: str, questions: list[Question], meta: SavMeta, out_dir: Path) -> dict:
+        names = set(meta.names())
+        owner = {name: q.id for q in questions for name in q.variables}
 
-    def build(self, study_name: str, questions: list[dict], data_path: Path, out_dir: Path) -> dict:
         # ---- questionnaire.json
-        questionnaire = {"study": study_name, "questions": questions}
+        questionnaire = {
+            "study": study_name,
+            "question_count": len(questions),
+            "questions": [
+                {
+                    "id": q.id,
+                    "order": q.order,
+                    "text": q.text,
+                    "type": q.type.value,
+                    "variables": q.variables,
+                    "base": q.base,
+                    "options": [{"code": _number(o.code), "label": o.label} for o in q.options],
+                    "special_codes": [_number(c) for c in q.special_codes],
+                    "valid_range": [_number(x) for x in q.valid_range] if q.valid_range else None,
+                    "max_choices": q.max_choices,
+                    "checked_by_person": q.edited,
+                }
+                for q in questions
+            ],
+        }
 
-        # ---- sav_metadata.json (names and labels only)
-        variables = [{"name": n, "label": label, "type": t, "value_labels": self.VALUE_LABELS.get(n, {})}
-                     for n, label, t in self.SYSTEM_VARIABLES]
-        for q in questions:
-            for name in q["variables"]:
-                variables.append({
-                    "name": name,
-                    "label": f"{q['id']}. {q['text']}",
-                    "type": "string" if q["type"] == "OE" else "numeric",
-                    "value_labels": self._value_labels(q, name),
-                })
-        sav_metadata = {"study": study_name, "file": data_path.name if data_path else "", "variables": variables}
+        # ---- sav_metadata.json (metadata only)
+        variables = []
+        for v in meta.variables:
+            if v.name in owner:
+                role = "answer"
+            elif HELPER_RE.search(v.name):
+                role = "helper"
+            elif PERSONAL_RE.search(v.name):
+                role = "personal"
+            else:
+                role = "system"
+            variables.append({
+                "name": v.name,
+                "label": v.label,
+                "type": v.type,
+                "value_labels": {_key(code): str(label) for code, label in v.value_labels.items()},
+                "missing_values": [_number(c) for c in v.missing_values],
+                "measure": v.measure,
+                "format": v.format,
+                "question": owner.get(v.name),
+                "role": role,
+            })
+        sav_metadata = {"study": study_name, "file": meta.file_name, "cases": meta.cases, "variables": variables}
 
-        # ---- write both files
         out_dir.mkdir(parents=True, exist_ok=True)
         self._write(out_dir / "questionnaire.json", questionnaire)
         self._write(out_dir / "sav_metadata.json", sav_metadata)
 
-        warnings = [f"{q['id']}: type is still UNKNOWN." for q in questions if q["type"] == "UNKNOWN"]
         return {
             "files": ["questionnaire.json", "sav_metadata.json"],
             "variable_count": len(variables),
-            "warnings": warnings,
+            "warnings": self._warnings(questions, names),
         }
 
-    def _value_labels(self, question: dict, variable: str) -> dict:
-        if question["type"] == "GRID":
-            return self.SCALE5
-        if question["type"] == "MR":
-            return {"0": "Not selected", "1": "Selected"}
-        return self.VALUE_LABELS.get(variable, {})
+    @staticmethod
+    def _warnings(questions: list[Question], names: set[str]) -> list[str]:
+        """Things that would make the validation script wrong. Shown on the Script tab."""
+        out = []
+        for q in questions:
+            if q.type.value == "UNKNOWN":
+                out.append(f"{q.id}: the type is still not decided.")
+            if q.type.value != "DISPLAY" and not q.variables:
+                out.append(f"{q.id}: no data variable, so it cannot be checked.")
+            wrong = [n for n in q.variables if n not in names]
+            if wrong:
+                out.append(f"{q.id}: {', '.join(wrong)} not in the data file.")
+            if q.base != "ALL":
+                used = {w for w in re.findall(r"\b[A-Za-z_][A-Za-z0-9_.]*\b", q.base)
+                        if w not in R_WORDS and not w.isdigit()}
+                missing = sorted(used - names)
+                if missing:
+                    out.append(f"{q.id}: the base uses {', '.join(missing)}, which is not in the data file.")
+        return out
 
     @staticmethod
     def _write(path: Path, content: dict) -> None:
@@ -93,8 +140,8 @@ class DummyJsonBuilder:
 
 def run(job: JobContext, questions: list[Question]) -> JsonResult:
     """The ONLY function the routes call for step 3. Keep its name, inputs and output."""
-    question_dicts = [q.model_dump(mode="json", exclude={"warnings", "edited"}) for q in questions]
-    output = DummyJsonBuilder().build(job.study_name, question_dicts, job.data_path, job.json_dir)  # later: real class
+    meta = read_metadata(job.data_path)                  # metadata only: no answers
+    output = JsonBuilder().build(job.study_name, questions, meta, job.json_dir)
 
     return JsonResult(
         job_id=job.job_id,
@@ -102,5 +149,5 @@ def run(job: JobContext, questions: list[Question]) -> JsonResult:
         question_count=len(questions),
         variable_count=output["variable_count"],
         warnings=output["warnings"],
-        placeholder=True,                              # later: False
+        placeholder=False,
     )

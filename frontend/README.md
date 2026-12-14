@@ -1,7 +1,8 @@
 # NORC DVC – frontend
 
-Vite + React + TypeScript + Mantine, "Rose Plum" theme on the "Ocean Breeze" layout
-(chosen from the design canvas). Icons: Tabler. Uploads: Mantine Dropzone. It only shows what the backend returns:
+Vite + React + TypeScript. The look is the client's mockup (`NORC-DVC-automation-mock-UI`):
+its styles, Roboto font and logo are copied into `src/styles/norc.css` and `src/assets/` by
+`tools/extract_mockup_assets.py`. No UI library. It only shows what the backend returns:
 no checking or cleaning logic lives here.
 
 ## Run it (Node 18+)
@@ -14,62 +15,88 @@ npm run dev              # http://localhost:5173
 ```
 The Vite dev server forwards `/api/...` to the backend at `http://127.0.0.1:8000`, so no `.env` is needed.
 
+Addresses are clean (`/job/<id>/validation/files`, no `#`). The dev server already answers every address
+with `index.html`; a production web server must do the same (send `index.html` for any path that is not
+`/api/...` or a file), otherwise a reload on a study page shows "not found".
+
+The UI is shown at 110% of the mockup's sizes: `html { zoom: 1.1; }` in `src/styles/app.css`.
+
 Check types and build: `npm run build`
+
+## How the screens are organised
+
+```
+Top bar:  logo · Data Validation & Cleaning · [Data validation] [Data cleaning] · (study menu)
+
+Data validation:  Files → Mapping → Logic & R → Script
+Data cleaning:    Files → Cleaning actions → Merge → Outputs → Script
+```
+
+| Tab | Backend | Its "Go to …" button |
+|---|---|---|
+| Validation · Files | upload, APIs 5-8 | marks step 1 done (API 27) |
+| Mapping | questions, APIs 9-11 | marks step 2 done |
+| Logic & R | edit a question (API 11), its lines of validation.R (API 17) | creates the JSON (API 12), marks step 3 done |
+| Validation · Script | instructions (15), **Generate** (16), validation.R (17/18), still to check (19/20), JSON (14) | marks steps 4 and 5 done |
+| Cleaning · Files | the validation report from R (API 28, optional) | ✓ kept in this browser |
+| Cleaning actions | one action per problem of the report (API 29); without a report the default rules | ✓ kept in this browser |
+| Merge / Outputs | **Coming soon** (no backend yet) | ✓ kept in this browser |
+| Cleaning · Script | instructions (21), **Generate** (22), cleaning.R (23/24), report (25), cleaned data (26) | "Finish job" marks step 6 done |
 
 ## Folders and files
 
 ```
 frontend/
-  index.html  package.json  vite.config.ts  tsconfig.json  postcss.config.cjs
+  index.html  package.json  vite.config.ts  tsconfig.json
   src/
-    main.tsx                   starts React: theme, fonts (Sora, JetBrains Mono), notifications
-    App.tsx                    layout: icon rail + top bar (+ step tracker) + page; STEP_PAGES lists the pages
-    theme.ts                   "Rose Plum" colours (COLORS) - change a theme here only
-    styles.css                 page background, card shadow, table header style
-    utils.ts                   formatBytes, formatDate, labelOf, copyText
+    main.tsx                 starts React, loads styles/norc.css and styles/app.css
+    App.tsx                  top bar + the page for the address; a locked tab sends you to the last open tab
+    progress.ts              the tabs of both sections, and when a tab is done (✓) or open
+    utils.ts                 formatBytes, formatDate, copyText
+    styles/
+      norc.css               the mockup's styles (do not edit: made by tools/extract_mockup_assets.py)
+      app.css                our few additions in the same look
+    assets/                  norc-logo.png, fonts/roboto-*.woff2
     api/
-      types.ts                 TypeScript copies of the backend models (backend/app/models/)
-      client.ts                ALL backend calls: one function per API, numbered like routes.py
+      types.ts               TypeScript copies of the backend models (backend/app/models/)
+      client.ts              ALL backend calls: one function per API, numbered like routes.py
     hooks/
-      useRoute.ts              which page is open, from the address bar (#/job/<id>/step/<n>)
-      useJob.ts                loads the job (API 3); refresh() after every action
-      recentJobs.ts            recent jobs kept in this browser (the backend has no "list jobs")
+      route.ts               the address: /  or  /job/<id>/<validation|cleaning>/<tab>[/<question>]
+      useJob.ts              loads the job (API 3); refresh() after every action
+      recentJobs.ts          recent studies kept in this browser (the backend has no "list jobs")
     components/
-      IconRail.tsx             dark rail on the left: All jobs, open job, API docs
-      TopBar.tsx               app name + study of the open job
-      StepTracker.tsx          the 6 steps across the top with status; locked until Next was clicked on the step before
-      StepLayout.tsx           frame of every step page: header card, stale notice, fixed Back/Next bar (Next / Finish job marks the step done)
-      ActionCard.tsx           big "Create / Generate" card, shown ONLY while a step still has to be run
-      StatTile.tsx             row of big-number tiles
-      StatusBadge.tsx          Not started / Done / Out of date
-      PlaceholderBadge.tsx     shown ONLY when a result has placeholder: true
-      StaleNotice.tsx          "This step is out of date"
-      ErrorNotice.tsx          backend error; for a 409 a "Go to Step n" button
-      FileCard.tsx             drag-and-drop upload card: progress bar, summary, warnings
-      CodeBox.tsx              dark JSON / R viewer with Copy and Download (Steps 3, 4, 6)
-      InstructionsBox.tsx      optional LLM instructions with Save (Steps 4, 6)
-      DownloadButton.tsx       one download button that shows the backend's error (Steps 5, 6)
+      TopBar.tsx             logo, section links, study menu
+      AvatarMenu.tsx         round button: open study, New study, recent studies
+      PageHead.tsx           study · job id, section title, one line of text (no Generate button here)
+      Tabs.tsx               the tab row with counts and ✓; faded = locked
+      GoButton.tsx           "Go to …" at the bottom right: the ONLY thing that marks a tab done
+      FileLine.tsx           one upload row: Choose file / Replace, checks type and size, upload %
+      CodeView.tsx           dark code box with line numbers, R colours, Copy and Download
+      InstructionsCard.tsx   "Instructions for the AI" on both Script tabs
+      Kpi.tsx                the row of number cards on the Script tabs
+      Notice.tsx             coloured message box; ErrorNotice for API errors
+      ComingSoon.tsx         tag for screens whose backend is not built yet
+      SampleTag.tsx          "Sample result" when a result has placeholder: true
+      Toast.tsx              short message at the bottom: showToast('Saved')
+      Icon.tsx               the mockup's line icons
     pages/
-      StartPage.tsx            new job, recent jobs with progress, delete
-      Step1Upload.tsx          step 1: 4 drag-and-drop cards
-      Step2Questions.tsx       step 2: tiles + questions table with search and filters
-      QuestionEditor.tsx       step 2: side panel to change type, variables, base (API 11)
-      Step3Json.tsx            step 3: create JSON, tiles, warnings, both files
-      Step4Validation.tsx      step 4: instructions, generate validation.R, unclear list, script
-      Step5Ambiguities.tsx     step 5: the ambiguity list and its Excel download
-      Step6Cleaning.tsx        step 6: instructions, generate, 3 downloads, changes, cleaning.R
+      HomePage.tsx           start a study, recent studies (open / delete)
+      SectionPage.tsx        page head + tabs + the open tab; TAB_PAGES lists which page shows which tab
+      validation/            FilesTab, MappingTab, LogicTab, ScriptTab, questions.ts (shared helpers), index.tsx
+      cleaning/              FilesTab, ActionsTab, MergeTab, OutputsTab, ScriptTab, index.tsx
 ```
 
 ## Rules for every screen
 * Every value comes from an API. A screen never works anything out itself.
-* After an action, call `refresh()` so the step list shows the backend's statuses.
-* Show the `Placeholder` badge from the `placeholder` flag only (`<PlaceholderBadge placeholder={result.placeholder} />`).
-* A step is only marked done (check mark) when the user clicks **Next** on it (API 27). Until then it shows "Ready: click Next".
-* A step that still has to be run shows an `ActionCard`; once done, only a small "Rebuild" in the header.
-* Show errors with `<ErrorNotice error={e} goToStep={goToStep} />`. A 409 gets a "Go to Step n" button by itself.
+* After an action, call `refresh()` so the tabs show the backend's statuses.
+* A tab gets its ✓ only from its own **Go to …** button (`GoButton`). The next tab stays locked until then.
+* **Generate** buttons live only on the two **Script** tabs, under "Instructions for the AI".
+* Show `<SampleTag placeholder={result.placeholder} />` next to results, so demo output is never mistaken for real.
+* Mark anything without a backend yet with `<ComingSoon />`, and keep its controls disabled.
 * Downloads use `api.download...()`: it shows the backend's error instead of saving an error page.
 
-## Adding a screen
-1. Create `src/pages/StepNName.tsx` taking `StepPageProps` and wrapping its content in `<StepLayout>`.
-2. Add it to `STEP_PAGES` in `App.tsx`.
-3. Call the backend only through `api` in `src/api/client.ts`.
+## Adding a tab
+1. Create `src/pages/<section>/<Name>Tab.tsx` taking `TabPageProps` (`job`, `refresh`, `item`).
+2. Add it to `TAB_PAGES` in `src/pages/<section>/index.tsx` and to the tab list in `src/progress.ts`.
+3. End it with a `<GoButton>` that marks it done and opens the next tab.
+4. Call the backend only through `api` in `src/api/client.ts`.

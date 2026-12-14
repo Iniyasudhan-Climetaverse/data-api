@@ -21,12 +21,6 @@ export class ApiError extends Error {
     super(message);
     this.status = status;
   }
-
-  /** For a 409, the step the backend says is missing, e.g. "Step 3 (Create JSON) ..." -> 3. */
-  get missingStep(): number | null {
-    const match = this.status === 409 ? this.message.match(/Step (\d)/) : null;
-    return match ? Number(match[1]) : null;
-  }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -152,4 +146,10 @@ export const api = {
 
   // ===== Any step - the user clicked "Next" (or "Finish" on step 6): mark the step done
   completeStep: (id: string, step: StepName) => call<Job>('POST', `${job(id)}/steps/${step}/complete`),  // API 27
+
+  // ===== Step 6 - the validation report from R and the action per problem
+  uploadValidationReport: (id: string, file: File, onProgress: (p: number) => void) =>         // API 28
+    upload<Job>(`${job(id)}/cleaning/report`, 'file', [file], onProgress),
+  saveCleaningActions: (id: string, actions: Record<string, string>) =>                        // API 29
+    call<Job>('PUT', `${job(id)}/cleaning/actions`, { actions }),
 };

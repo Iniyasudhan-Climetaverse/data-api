@@ -18,6 +18,7 @@ Routes NEVER import step classes. They only call steps.<step>.run(...).
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, File, UploadFile
@@ -26,7 +27,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from app.config import Settings
 from app.core.errors import BadRequestError, NotFoundError
 from app.models.enums import FileKind, JsonKind, StepName
-from app.models.job import Instructions, Job, JobCreate, UploadedFile
+from app.models.job import CleaningActions, CleaningIssue, Instructions, Job, JobCreate, UploadedFile
 from app.models.question import Question, QuestionUpdate
 from app.models.results import (
     AmbiguityResult, CleaningResult, JsonResult, MappingResult, UploadResult, ValidationResult,
@@ -34,6 +35,7 @@ from app.models.results import (
 from app.services.jobs import JobStore, now_text
 from app.services.llm_input import build_llm_input
 from app.services.uploads import clean_file_name, save_upload
+from app.services.validation_report import choices_for, read_report
 from app.steps import ambiguity, cleaning, json_builder, mapping, upload, validation
 
 
@@ -74,6 +76,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         ctx.store.record_upload(job, UploadedFile(
             kind=kind, original_name=original_name, stored_path=stored_path,
             size_bytes=size, uploaded_at=now_text(),
+            summary=result.summary, warnings=result.warnings,
         ))
 
         # Step 2 runs on its own when the questionnaire or the data file arrives
@@ -195,8 +198,9 @@ def build_router(ctx: ApiContext) -> APIRouter:
             question.base = body.base.strip()
 
         question.edited = True
-        ctx.store.mark_ready(job, StepName.MAPPING)              # changed: click Next on step 2 again
-        ctx.store.mark_stale_from(job, StepName.JSON)            # steps 3-6 must run again
+        # Steps 3-6 must run again. Step 2 keeps its status: questions are also edited
+        # on the Logic & R tab, after step 2 was confirmed.
+        ctx.store.mark_stale_from(job, StepName.JSON)
         ctx.store.save(job)
         return question
 
@@ -365,6 +369,69 @@ def build_router(ctx: ApiContext) -> APIRouter:
         Marks the step "done". 409 if it has not run, is out of date, or the step before is not done."""
         job = ctx.store.get(job_id)
         ctx.store.complete_step(job, step)
+        ctx.store.save(job)
+        return job
+
+    # ---------------------------------------------------------------- shared helper for APIs 28-29
+    def _issues_file(job: Job) -> Path:
+        """inputs/cleaning_issues.json: every problem of the validation report WITH its respondent ids
+        and the chosen action. Read by the cleaning step. Stays on the server, never goes to the AI."""
+        return ctx.store.job_dir(job.id) / "inputs" / "cleaning_issues.json"
+
+    # ===== API 28: UPLOAD THE VALIDATION REPORT (.xlsx from validation.R) =====
+    @r.post("/jobs/{job_id}/cleaning/report", response_model=Job, tags=["Step 6 - Data cleaning"])
+    async def upload_validation_report(job_id: str, file: UploadFile = File(...)) -> Job:
+        """The report validation.R wrote in R. Its problems become the cleaning actions (API 29).
+        Needs steps 4 and 5 done. Makes step 6 out of date."""
+        job = ctx.store.get(job_id)
+        ctx.store.require_step(job, StepName.VALIDATION)
+        ctx.store.require_step(job, StepName.AMBIGUITY)
+        dest = ctx.store.job_dir(job.id) / "inputs" / "validation_report.xlsx"
+        size = await save_upload(file, dest, [".xlsx"], ctx.settings.max_upload_bytes)
+
+        groups = read_report(dest)                               # 400 if it is not a validation report
+        questions = {q.id: q for q in (job.mapping.questions if job.mapping else [])}
+        issues = []
+        for g in groups:
+            choices = choices_for(g["issue"], questions.get(g["question_id"]))
+            issues.append(CleaningIssue(key=g["key"], question_id=g["question_id"], variable=g["variable"],
+                                        issue=g["issue"], cases=len(g["ids"]), choices=choices, action=choices[0]))
+            g["action"] = choices[0]
+        _issues_file(job).write_text(json.dumps(groups, ensure_ascii=False), encoding="utf-8")
+
+        job.cleaning_report = UploadedFile(
+            kind=FileKind.OTHER, original_name=file.filename or dest.name, stored_path="inputs/validation_report.xlsx",
+            size_bytes=size, uploaded_at=now_text(),
+            summary={"problems": sum(i.cases for i in issues), "groups": len(issues),
+                     "questions": len({i.question_id for i in issues})},
+        )
+        job.cleaning_issues = issues
+        ctx.store.mark_stale_from(job, StepName.CLEANING)        # step 6 must run again
+        ctx.store.save(job)
+        return job
+
+    # ===== API 29: CHOOSE THE CLEANING ACTION PER PROBLEM =====================
+    @r.put("/jobs/{job_id}/cleaning/actions", response_model=Job, tags=["Step 6 - Data cleaning"])
+    def save_cleaning_actions(job_id: str, body: CleaningActions) -> Job:
+        """Body: {"actions": {"Q2|Q2|Answered but not asked": "Keep as it is"}}. Only actions offered in
+        `choices` are accepted. Makes step 6 out of date."""
+        job = ctx.store.get(job_id)
+        if not job.cleaning_issues:
+            raise BadRequestError("Upload the validation report first (Data cleaning · Files).")
+        by_key = {i.key: i for i in job.cleaning_issues}
+        for key, action in body.actions.items():
+            issue = by_key.get(key)
+            if issue is None:
+                raise NotFoundError(f"The problem '{key}' is not in the validation report.")
+            if action not in issue.choices:
+                raise BadRequestError(f"'{action}' is not an action for '{issue.issue}'. Choose one of: {', '.join(issue.choices)}.")
+            issue.action = action
+        stored = json.loads(_issues_file(job).read_text(encoding="utf-8"))
+        for g in stored:
+            if g["key"] in by_key:
+                g["action"] = by_key[g["key"]].action
+        _issues_file(job).write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+        ctx.store.mark_stale_from(job, StepName.CLEANING)
         ctx.store.save(job)
         return job
 

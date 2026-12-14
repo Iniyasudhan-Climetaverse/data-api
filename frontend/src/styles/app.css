@@ -1,0 +1,45 @@
+/* Our own additions on top of the mockup styles (norc.css). Keep them few and in the same look. */
+
+/* The whole UI a little bigger than the mockup's sizes (1 = mockup size). Change only this number. */
+html { zoom: 1.1; }
+
+/* the page fills the screen under the top bar */
+body { min-height: 100vh; }
+.tab[aria-disabled='true'] { cursor: not-allowed; }
+
+/* "Data cleaning" in the top bar before validation is finished */
+.mainnav a.nav-locked { opacity: .45; cursor: not-allowed; }
+.mainnav a.nav-locked:hover { background: none; color: var(--dark-gray); }
+
+/* avatar menu: group title and two-line study entries */
+.pm-group { margin: 6px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pm-text { display: grid; min-width: 0; line-height: 1.25; }
+.pm-text small { color: var(--muted); font-weight: 400; font-size: 11.5px; }
+
+/* "Coming soon" tag for screens whose backend is not built yet */
+.soon { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--link); font-size: 11px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+.soon-block { display: flex; align-items: center; gap: 10px; padding: 12px 20px; font-size: 13.5px; color: var(--muted); }
+
+/* start page */
+.new-study { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 18px 20px; }
+.new-study .btn { margin-top: 21px; }
+.study-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; }
+.study-row .meta { margin-top: 2px; }
+.row-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 860px) { .new-study { grid-template-columns: 1fr; } .new-study .btn { margin-top: 0; } }
+
+/* file rows: the middle cell can hold a file name, an upload %, and an error */
+.fcell { display: grid; gap: 4px; min-width: 0; }
+.fline .fname .meta { margin-left: 4px; }
+.ferr { font-size: 13px; }
+.warn-text { color: var(--attention) !important; }
+
+/* instructions box and small action rows */
+.instr-body { padding: 16px 20px; display: grid; gap: 10px; }
+.instr-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.code-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.outputs-body { padding: 18px 20px; display: grid; gap: 16px; }
+.chip-btn:disabled { cursor: not-allowed; opacity: .7; }
+.btn .spin, .btn-primary .spin { width: 14px; height: 14px; }
+.ctable td select:disabled, .ed:disabled { background-color: var(--light-gray-tint); color: var(--muted); cursor: not-allowed; }
+.fsum { margin-top: 2px; font-size: 12.5px; padding-left: 25px; }
