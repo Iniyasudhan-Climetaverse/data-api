@@ -112,21 +112,48 @@ export function ScriptTab({ job, refresh }: TabPageProps) {
         </>
       ) : (
         <>
-          {list && list.items.length > 0 && (
-            <Notice tone="warn">
-              {list.items.length} question{list.items.length === 1 ? '' : 's'} still to check:{' '}
-              {list.items.map((it, i) => (
-                <span key={it.question_id + it.issue}>
-                  {i > 0 && ', '}
-                  <a href={linkTo(job.id, 'validation', 'logic', it.question_id)}>{it.question_id}</a>
+          {/* Ambiguity list (step 5): always shown once validation.R exists, even when it is empty. */}
+          <div className="card blk ctable" style={{ marginTop: 0 }}>
+            <div className="blk-h">
+              <h2>
+                Ambiguity list{' '}
+                <span className="count-chip">
+                  {list ? `${list.items.length} question${list.items.length === 1 ? '' : 's'} a person must decide` : 'loading…'}
                 </span>
-              ))}
-              . You can still download.{' '}
-              <a href="#" onClick={(e) => { e.preventDefault(); download(() => api.downloadAmbiguities(job.id))(); }}>
-                Download the list ({list.report.name})
-              </a>
-            </Notice>
-          )}
+              </h2>
+              {list && (
+                <button type="button" className="btn btn-sm" onClick={download(() => api.downloadAmbiguities(job.id))}>
+                  <Icon name="download" />{list.report.name}
+                </button>
+              )}
+            </div>
+            {list && list.items.length === 0 && (
+              <p className="blk-empty"><span className="st ok"><Icon name="check" />Nothing to decide</span> · validation.R can check every question.</p>
+            )}
+            {list && list.items.length > 0 && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Question</th><th>What is unclear</th><th>What to do</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {list.items.map((it) => (
+                      <tr key={it.question_id + it.issue}>
+                        <td style={{ width: 110 }}><strong>{it.question_id}</strong></td>
+                        <td>{it.issue}{it.question_text && <div className="meta">{it.question_text}</div>}</td>
+                        <td className="meta">{it.suggestion}</td>
+                        <td style={{ width: 130, textAlign: 'right' }}>
+                          <a className="btn btn-ghost btn-sm" href={linkTo(job.id, 'validation', 'logic', it.question_id)}>
+                            Fix it<Icon name="arrow" />
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           <CodeView
             text={script}

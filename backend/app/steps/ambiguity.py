@@ -27,8 +27,8 @@ from app.models.results import AmbiguityItem, AmbiguityResult, OutputFile, Valid
 SUGGESTIONS: list[tuple[str, str]] = [
     ("The question type is not decided", "Set the type on Logic & R (single, multi, number, open text, grid), then generate again."),
     ("No data variable", "Pick the data variable(s) on Mapping or Logic & R, or confirm the question is not in the data."),
-    ("The base", "Write the base as an R condition on Logic & R, e.g. Q1 %in% c(1, 2), or ALL for everyone."),
-    ("No valid range", "Add the range to the questionnaire ([NUMBOX ACCEPT a-b]) or write it in the instructions, e.g. 'AGE must be 18-99'."),
+    ("The base", "Write the base of {qid} as an R condition on Logic & R, or ALL for everyone."),
+    ("No valid range", "Add the range of {qid} to the questionnaire ([NUMBOX ACCEPT low-high]) or write it in the instructions ('{qid} must be between ... and ...')."),
     ("No list of valid answers", "Add value labels in the data file, or write the valid codes in the instructions."),
 ]
 FALLBACK = "Check this question on Logic & R and decide how it should be checked."
@@ -48,6 +48,7 @@ class AmbiguityListWriter:
                 suggestion = "Fix the variable names on Logic & R (they must match the data file)."
             else:
                 suggestion = next((s for start, s in SUGGESTIONS if reason.startswith(start)), FALLBACK)
+                suggestion = suggestion.replace("{qid}", item["question_id"])
             rows.append({
                 "question_id": item["question_id"],
                 "question_text": questions.get(item["question_id"], ""),

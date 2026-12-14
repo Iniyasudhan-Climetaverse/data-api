@@ -35,6 +35,9 @@ function badgesOf(job: Job, section: Section): Record<string, TabBadge | undefin
     return {
       files: { text: `${files}/4` },
       mapping: check ? { text: `${check} to check`, tone: 'warn' } : undefined,
+      // the ambiguity list (step 5) is on the Script tab: show how many questions are on it
+      script: job.ambiguity_result && job.ambiguity_result.items.length > 0
+        ? { text: `${job.ambiguity_result.items.length} to decide`, tone: 'warn' } : undefined,
     };
   }
   const carried = [job.questionnaire, job.data].filter(Boolean).length;
