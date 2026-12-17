@@ -391,3 +391,29 @@ curl -X PUT $API/jobs/$JOB/cleaning/actions -H "Content-Type: application/json" 
      -d '{"actions": {"AGE|AGE|Outside the range 18-99": "Set to the nearest end of the range"}}'
 ```
 
+## API 30 · List the data file's variables
+`GET /api/jobs/{job_id}/variables` → `[{"name": "Q1", "label": "...", "used_by": ["Q1"]}]`. Names and labels only
+(never respondent data). Used by the searchable variable box on Mapping.
+
+## API 31 · Add a check to a question
+`POST /api/jobs/{job_id}/checks` → the check (with its `id`). The check is written inside that question's part of
+`validation.R` the next time API 16 runs; makes steps 4-6 `stale`.
+
+| `kind` | Needs | Reported as |
+|---|---|---|
+| `valid_codes` | `codes` | Code not allowed |
+| `range` | `low`, `high` | Outside the range low-high |
+| `not_empty` | nothing | Blank but asked |
+| `asked_if` | `condition` (R) | Blank but asked / Answered but not asked (your base) |
+| `must_be_true` | `condition` (R) | Rule not met: ... |
+
+`variable` = one variable of the question, or blank for all of them. `note` (optional) is added to the issue text.
+A condition is checked before it is saved: valid R, no unsafe calls, only names from the data file (else 400).
+
+```bash
+curl -X POST $API/jobs/$JOB/checks -H "Content-Type: application/json" \
+     -d '{"question_id": "Q1", "kind": "valid_codes", "codes": [1, 2, 3, 4, 98]}'
+```
+
+## API 32 · Remove a check
+`DELETE /api/jobs/{job_id}/checks/{check_id}` → `{"removed": "<check_id>"}`. Unknown id → 404. Makes steps 4-6 `stale`.

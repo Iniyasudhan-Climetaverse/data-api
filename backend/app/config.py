@@ -21,6 +21,12 @@ def _list_from_env(name: str, default: str) -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+def _env(name: str, default: str = "") -> str:
+    """One variable as clean text: spaces and quotes around the value removed."""
+    value = os.getenv(name, "").strip().strip("\"'").strip()
+    return value or default
+
+
 @dataclass
 class Settings:
     host: str = field(default_factory=lambda: os.getenv("BACKEND_HOST", "127.0.0.1"))
@@ -30,9 +36,22 @@ class Settings:
     )
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", "./data")).resolve())
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_BYTES", str(1024 * 1024 * 1024))))
-    # OpenAI (the LLM). No key = the app works with its rules only and says so in the results.
-    openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
-    openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4.1-mini"))
+
+    # ---- The LLM. No key = the app works with its rules only and says so in the results. ----
+    # The variable names are the ones of the Dentsu .env (the same block works as it is):
+    #   OPENAI_API_KEY, END_POINT, DEPLOYMENT, OPENAI_API_VERSION
+    # END_POINT set   -> the Dentsu / Azure OpenAI gateway (model = DEPLOYMENT)
+    # END_POINT empty -> plain OpenAI (model = OPENAI_MODEL)
+    openai_api_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
+    azure_endpoint: str = field(default_factory=lambda: _env("END_POINT"))
+    azure_deployment: str = field(default_factory=lambda: _env("DEPLOYMENT", "gpt-4.1-mini"))
+    azure_api_version: str = field(default_factory=lambda: _env("OPENAI_API_VERSION", "2024-10-21"))
+    openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL", "gpt-4.1-mini"))
+
+    @property
+    def llm_provider_resolved(self) -> str:
+        """"azure" (the gateway) when END_POINT is set, else "openai"."""
+        return "azure" if self.azure_endpoint else "openai"
 
     @property
     def jobs_dir(self) -> Path:

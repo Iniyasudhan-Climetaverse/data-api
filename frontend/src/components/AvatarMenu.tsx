@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Job } from '../api/types';
+import { HOME_RECENT_SHOWN } from '../config';
 import { loadRecentJobs } from '../hooks/recentJobs';
 import { linkTo, onRouteChange } from '../hooks/route';
 import { formatDate } from '../utils';
@@ -36,7 +37,7 @@ export function AvatarMenu({ job }: { job?: Job }) {
     };
   }, [open]);
 
-  const recent = loadRecentJobs().filter((j) => j.id !== job?.id).slice(0, 5);
+  const recent = loadRecentJobs().filter((j) => j.id !== job?.id).slice(0, HOME_RECENT_SHOWN);
 
   return (
     <div className="profile" ref={box}>
@@ -72,7 +73,7 @@ export function AvatarMenu({ job }: { job?: Job }) {
               <span className="pm-text">{j.study_name}<small>Started {formatDate(j.created_at)}</small></span>
             </a>
           ))}
-          <a href="/" className="pm-item" role="menuitem"><Icon name="clock" />All recent studies</a>
+          <a href="/studies" className="pm-item" role="menuitem"><Icon name="clock" />All studies</a>
         </div>
       )}
     </div>

@@ -14,7 +14,7 @@ const TEXT: Record<Section, { title: string; meta: string }> = {
   },
   cleaning: {
     title: 'Data cleaning',
-    meta: 'Choose a cleaning action for each issue in the report, add files to merge, pick the outputs, then generate one R script.',
+    meta: 'Choose a cleaning action for each issue in the report, then generate one R script.',
   },
 };
 

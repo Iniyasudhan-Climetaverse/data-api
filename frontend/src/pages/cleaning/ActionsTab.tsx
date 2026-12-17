@@ -8,9 +8,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { AmbiguityResult, CleaningIssue } from '../../api/types';
-import { ComingSoon } from '../../components/ComingSoon';
 import { GoButton } from '../../components/GoButton';
-import { Icon } from '../../components/Icon';
 import { ErrorNotice, Notice } from '../../components/Notice';
 import { showToast } from '../../components/Toast';
 import { goTo, linkTo } from '../../hooks/route';
@@ -38,10 +36,6 @@ function ReportActions({ jobId, issues, refresh }: { jobId: string; issues: Clea
     <div className="card blk ctable" style={{ marginTop: 0 }}>
       <div className="blk-h">
         <h2>Cleaning actions <span className="count-chip">{issues.length} problems · {total.toLocaleString()} cases from the report</span></h2>
-        <span className="pair">
-          <button type="button" className="btn btn-sm" disabled><Icon name="plus" />Add a cleaning action</button>
-          <ComingSoon note="Adding your own action is not built yet. Use the instructions on the Script tab." />
-        </span>
       </div>
       <div className="table-wrap">
         <table>
@@ -118,9 +112,9 @@ export function ActionsTab({ job, refresh }: TabPageProps) {
         ? <ReportActions jobId={job.id} issues={job.cleaning_issues} refresh={refresh} />
         : <DefaultRules jobId={job.id} />}
       <GoButton
-        label="Go to merge"
+        label="Go to script"
         onDone={() => markCleaningTabDone(job.id, 'actions')}
-        onNext={() => goTo(job.id, 'cleaning', 'merge')}
+        onNext={() => goTo(job.id, 'cleaning', 'script')}
       />
     </>
   );

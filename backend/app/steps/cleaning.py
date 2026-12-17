@@ -13,7 +13,7 @@ Rules (per question, from the reviewed questions; questions on the ambiguity lis
     number: outside its range                     -> set to blank (special codes kept)
     multi-choice: value other than 0/1            -> set to blank
     flags only (no change): blank but asked, more than N selected in a multi-choice
-Plus, when the person wrote instructions and an OpenAI key is set: extra actions written by the AI
+Plus, when the person wrote instructions and the AI is set up (Azure / Dentsu gateway or OpenAI): extra actions written by the AI
 as {variable, condition in R, new value}. Each one is tested first (the condition must read, the
 variable must exist); a failing one is left out and reported.
 
@@ -302,7 +302,7 @@ class DataCleaner:
                 except llm.LlmError as e:
                     self.warnings.append(f"{e} Only the rule-based cleaning was done.")
             else:
-                self.warnings.append("No AI key (OPENAI_API_KEY): your instructions are listed in the script, but only the rule-based cleaning was done.")
+                self.warnings.append(llm.setup_hint() + " Your instructions are listed in the script, but only the rule-based cleaning was done.")
 
 
 class CleaningFiles:

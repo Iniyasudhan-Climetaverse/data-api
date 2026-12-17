@@ -6,7 +6,7 @@
 
 import type {
   AmbiguityResult, CleaningResult, Instructions, Job, JsonKind, JsonResult,
-  MappingResult, Question, QuestionUpdate, StepName, UploadResult, ValidationResult,
+  CustomCheck, CustomCheckCreate, MappingResult, Question, QuestionUpdate, StepName, UploadResult, ValidationResult, VariableInfo,
 } from './types';
 
 const BASE = '/api';
@@ -116,6 +116,7 @@ export const api = {
   listQuestions: (id: string) => call<MappingResult>('GET', `${job(id)}/questions`),          // API 9
   getQuestion: (id: string, qid: string) =>                                                    // API 10
     call<Question>('GET', `${job(id)}/questions/${encodeURIComponent(qid)}`),
+  listVariables: (id: string) => call<VariableInfo[]>('GET', `${job(id)}/variables`),         // API 30
   updateQuestion: (id: string, qid: string, changes: QuestionUpdate) =>                        // API 11
     call<Question>('PATCH', `${job(id)}/questions/${encodeURIComponent(qid)}`, changes),
 
@@ -127,6 +128,10 @@ export const api = {
   // ===== Step 4 - Data validation
   saveValidationInstructions: (id: string, text: string) =>                                    // API 15
     call<Instructions>('PUT', `${job(id)}/validation/instructions`, { text }),
+  addCheck: (id: string, body: CustomCheckCreate) =>                                           // API 31
+    call<CustomCheck>('POST', `${job(id)}/checks`, body),
+  removeCheck: (id: string, checkId: string) =>                                                 // API 32
+    call<{ removed: string }>('DELETE', `${job(id)}/checks/${encodeURIComponent(checkId)}`),
   generateValidation: (id: string) => call<ValidationResult>('POST', `${job(id)}/validation/generate`), // API 16
   getValidationScript: (id: string) => callText(`${job(id)}/validation/script/text`),         // API 17
   downloadValidationScript: (id: string) => download(`${job(id)}/validation/script/download`), // API 18

@@ -4,18 +4,32 @@ import type { Question, QuestionType } from '../../api/types';
 
 export type MapStatus = 'mapped' | 'check' | 'nodata' | 'corrected';
 
+/** Warnings about who is asked (the base / routing). They belong on Logic & R, not on Mapping. */
+export function isRoutingWarning(w: string): boolean {
+  return /^(Routing|Base) '/.test(w) || w.startsWith('The base uses');
+}
+export const mappingWarnings = (q: Question): string[] => q.warnings.filter((w) => !isRoutingWarning(w));
+export const routingWarnings = (q: Question): string[] => q.warnings.filter(isRoutingWarning);
+
 /**
  * The status shown in the Status column:
  *   Corrected   a person changed it
  *   Not in data no data variable (and not a display-only question)
- *   Check       the mapping step left a warning (e.g. type still unknown)
+ *   Check       the mapping step left a warning about the variable or the type (not about routing)
  *   Mapped      everything else
+ * This is the Mapping tab's status. Routing is checked on Logic & R: see logicStatusOf.
  */
 export function statusOf(q: Question): MapStatus {
   if (q.edited) return 'corrected';
   if (q.type !== 'DISPLAY' && q.variables.length === 0) return 'nodata';
-  if (q.warnings.length > 0 || q.type === 'UNKNOWN') return 'check';
+  if (mappingWarnings(q).length > 0 || q.type === 'UNKNOWN') return 'check';
   return 'mapped';
+}
+
+/** The Logic & R tab's status: only the base / routing counts here. */
+export function logicStatusOf(q: Question): MapStatus {
+  if (q.edited) return 'corrected';
+  return routingWarnings(q).length > 0 ? 'check' : 'mapped';
 }
 
 export const STATUS_TEXT: Record<MapStatus, string> = {

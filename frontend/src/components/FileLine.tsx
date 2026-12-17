@@ -5,6 +5,7 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { MAX_UPLOAD_BYTES } from '../api/client';
+import { SHOW_FILE_WARNINGS } from '../config';
 import { formatBytes } from '../utils';
 import { Icon } from './Icon';
 import { showToast } from './Toast';
@@ -13,7 +14,7 @@ export interface ShownFile {
   name: string;
   size_bytes: number;
   summary?: Record<string, string | number>;  // what the backend found in the file (step 1)
-  warnings?: string[];
+  warnings?: string[];                       // not shown while SHOW_FILE_WARNINGS (config.ts) is false
 }
 
 // Technical summary keys that are not shown to people.
@@ -36,7 +37,7 @@ interface Props {
   hint?: string;                     // shown after the extensions, e.g. "optional"
   files: ShownFile[];                // what is uploaded now (empty = nothing yet)
   multiple?: boolean;
-  disabled?: boolean;                // e.g. a "Coming soon" row
+  disabled?: boolean;                // greys the button out
   onUpload?: (files: File[], onProgress: (percent: number) => void) => Promise<unknown>;
   action?: ReactNode;                // replaces the button (e.g. a link)
 }
@@ -84,7 +85,7 @@ export function FileLine({ label, extensions, hint, files, multiple, disabled, o
                 <span className="meta">{formatBytes(f.size_bytes)}</span>
               </span>
               {summaryText(f.summary) && <p className="meta fsum">{summaryText(f.summary)}</p>}
-              {f.warnings?.map((w) => <p key={w} className="meta warn-text fsum">{w}</p>)}
+              {SHOW_FILE_WARNINGS && f.warnings?.map((w) => <p key={w} className="meta warn-text fsum">{w}</p>)}
             </div>
           ))
         ) : (

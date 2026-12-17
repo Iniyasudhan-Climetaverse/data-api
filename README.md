@@ -11,7 +11,7 @@ STEP 1 Upload files  ->  STEP 2 Check questions  ->  STEP 3 Create JSON
 ```
 
 Every step works for **any** questionnaire and data file (nothing is written for one study).
-The AI (OpenAI) is optional and only ever gets question text, variable names and labels:
+The AI (Azure OpenAI / Dentsu gateway, or OpenAI) is optional and only ever gets question text, variable names and labels:
 **never respondents' answers**.
 
 ---
@@ -33,11 +33,15 @@ npm install
 
 * Company network and pip shows `CERTIFICATE_VERIFY_FAILED`? Use
   `pip install --use-feature=truststore -r requirements.txt`.
-* The AI (optional): open `backend\.env` and set your key. Without a key everything still works with rules only.
+* The AI (optional): open `backend\.env` and set the Dentsu gateway details, with the same names as the Dentsu `.env`
+  (the block can be pasted as it is). Without a key everything still works with rules only.
   ```
-  OPENAI_API_KEY=sk-...your real key...
-  OPENAI_MODEL=gpt-4.1-mini
+  OPENAI_API_KEY=...the client key...
+  DEPLOYMENT="gpt-4.1-mini"
+  END_POINT="https://ai-api-dev.dentsu.com/"
+  OPENAI_API_VERSION='2024-10-21'
   ```
+  `END_POINT` filled = the Dentsu gateway (model = `DEPLOYMENT`). `END_POINT` empty = plain OpenAI (model = `OPENAI_MODEL`).
 * Never commit `backend\.env`; it is in `.gitignore`.
 
 ## 2. Start (every time) – two terminals
@@ -58,12 +62,12 @@ Use the fictional files in `sample_data\`. `PLANTED_ERRORS.txt` lists the mistak
 | 2 | Files | Questionnaire: **Choose file** → `DEMO_Questionnaire.docx`. Data file → `DEMO_Data.sav` | "12 questions found …" and "300 respondents · 34 variables …" under the files |
 | 3 | Files | Optional: rules `DEMO_Rules.xlsx`, other `DEMO_Other.csv`. Click **Go to mapping** | Files ✓ |
 | 4 | Mapping | Look at the table: every question has its variable(s) and **Mapped** | 12 questions, 0 to check. Click **Go to Logic & R** |
-| 5 | Logic & R | Click questions on the left. Open **Q3** | "1 GP visit … 5 Mental health", "Up to 3 answers", 5 variables. Click **Go to script** |
+| 5 | Logic & R | Click questions on the left. Open **Q3** | "1 GP visit … 5 Mental health", "Up to 3 answers", 5 variables. Add your own check with **Add a check** (valid codes, range, not empty, asked if, must be true), then click **Go to script** |
 | 6 | Script | Optional: type instructions in **Instructions for the AI**, click **Save instructions** | "Saved · used in the next script" |
 | 7 | Script | Click **Generate validation script** | `validation.R` shown, with a part per question (`# ---- Q2: …`) |
 | 8 | Script | **Download script**, the JSON files and (if listed) the ambiguity list. Click **Go to data cleaning** | Data cleaning opens |
 | 9 | Data cleaning · Files | Optional: upload the `DEMO_Data_validation_report.xlsx` that `validation.R` wrote in R (section 4). Click **Go to cleaning actions** | "82 problems · 31 groups · 11 questions" under the file |
-| 10 | Cleaning actions | One row per problem with its cases. Pick an action, e.g. AGE "Outside the range 18-99" → **Set to the nearest end of the range** (saved at once). Without a report: the default rules are used | each choice is saved; **Go to merge** → **Go to outputs** → **Go to script** (Merge and Outputs are "Coming soon") |
+| 10 | Cleaning actions | One row per problem with its cases. Pick an action, e.g. AGE "Outside the range 18-99" → **Set to the nearest end of the range** (saved at once). Without a report: the default rules are used | each choice is saved; **Go to script** |
 | 11 | Cleaning Script | Optional instructions, then **Generate cleaning script** | `cleaning.R`, **Cleaning report** and **Cleaned data** with sizes |
 | 12 | Cleaning Script | Download all three, click **Finish job** | Start page shows the study as **Finished** |
 
@@ -135,7 +139,7 @@ To support a new questionnaire layout, add a pattern to `ID_PATTERNS` or a tag t
 
 ## The AI never sees respondent data
 
-* `services/llm.py` is the only place that calls OpenAI.
+* `services/llm.py` is the only place that calls the AI (Dentsu gateway when `END_POINT` is set, else OpenAI).
 * Steps 4 and 6 get an `LlmInput` built by `services/llm_input.py` from the step 3 JSON: the questions, the
   variables they use, their labels. Variables with personal details (e-mail, phone, names …) are never sent.
 * Only step 6 opens the answers (`sav_reader.read_data`), for the cleaning itself, never for a prompt.
@@ -158,7 +162,7 @@ backend/
       docx_reader.py            any .docx -> lines (text, colour, style, tables)
       sav_reader.py             .sav metadata (no answers); answers only for cleaning; writes the cleaned .sav
       questionnaire_parser.py   finds the questions in any layout (patterns at the top)
-      llm.py                    the only OpenAI call
+      llm.py                    the only AI call (Azure / Dentsu gateway or OpenAI)
       llm_input.py              what the AI may see
       r_check.py                quick checks of R code (brackets, quotes, unsafe commands)
       r_eval.py                 evaluates R conditions in Python, like R
@@ -190,8 +194,9 @@ Each job lives in `backend/data/jobs/<job_id>/` (`inputs/`, `json/`, `scripts/`,
 
 | You see | Do this |
 |---|---|
-| "The AI could not be used: the OpenAI key … is not valid" | Put the real key in `backend\.env`, restart the backend |
-| "OpenAI could not be reached (network or firewall)" | Check the network / proxy; `truststore` is installed for company certificates |
+| "The AI could not be used: … did not accept the key" | Check `OPENAI_API_KEY` in `backend\.env`, restart the backend |
+| "… deployment … was not found" | Check `DEPLOYMENT`, `END_POINT` and `OPENAI_API_VERSION` |
+| "… could not be reached (network, VPN or firewall)" | Connect to the company network / VPN; `truststore` is installed for company certificates |
 | `CERTIFICATE_VERIFY_FAILED` during `pip install` | `pip install --use-feature=truststore -r requirements.txt` |
 | A question shows **Check** / **Not in data** | Fix its type, variables or base on **Logic & R**, then generate again |
 | R says a package is missing | The scripts install `haven` and `writexl` themselves; allow it once |

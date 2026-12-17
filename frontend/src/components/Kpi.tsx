@@ -10,15 +10,19 @@ export interface KpiItem {
   sub?: string;
   tone?: 'good' | 'warn' | 'bad';
   small?: boolean;                  // smaller value text, for words like "Not generated yet"
+  go?: { label: string; href?: string; onClick?: () => void };   // makes the whole card a link, e.g. { label: 'Open Mapping', href: '/job/..' }
 }
 
 export function KpiRow({ items }: { items: KpiItem[] }) {
   return (
     <dl className="sum-row" style={{ margin: 0 }}>
       {items.map((k) => (
-        <div className="card kpi" key={k.label}>
+        <div className={`card kpi${k.go ? ' has-link' : ''}`} key={k.label}>
           <dt>{k.label}</dt>
-          <dd className={`big${k.tone ? ` ${k.tone}` : ''}`} style={k.small ? { fontSize: 20, marginTop: 8 } : undefined}>{k.value}</dd>
+          <dd className={`big${k.tone ? ` ${k.tone}` : ''}`} style={k.small ? { fontSize: 20, marginTop: 8 } : undefined}>{k.go ? (
+              <a className="kpi-num" title={k.go.label} href={k.go.href ?? '#'} onClick={k.go.onClick ? (e) => { e.preventDefault(); k.go!.onClick!(); } : undefined}>{k.value}</a>
+            ) : k.value}
+          </dd>
           {k.sub && <dd className="sub">{k.sub}</dd>}
         </div>
       ))}

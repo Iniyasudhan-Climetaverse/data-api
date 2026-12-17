@@ -2,7 +2,7 @@
 //
 // A tab is done only after the user clicked its "Go to ..." button.
 //   Data validation: read from the backend's step status (API 3), which API 27 sets to "done".
-//   Data cleaning:   Files, Cleaning actions, Merge and Outputs have no backend step yet,
+//   Data cleaning:   Files and Cleaning actions have no backend step yet,
 //                    so their ✓ is kept in this browser (localStorage). Script = backend step 6.
 
 import type { Job, StepName } from './api/types';
@@ -23,8 +23,6 @@ export const VALIDATION_TABS: TabInfo[] = [
 export const CLEANING_TABS: TabInfo[] = [
   { key: 'files', label: 'Files' },
   { key: 'actions', label: 'Cleaning actions' },
-  { key: 'merge', label: 'Merge' },
-  { key: 'outputs', label: 'Outputs' },
   { key: 'script', label: 'Script' },
 ];
 
@@ -51,7 +49,7 @@ function loadCleaningDone(): Record<string, string[]> {
   }
 }
 
-/** Remember that the user clicked "Go to ..." on a cleaning tab (files, actions, merge, outputs). */
+/** Remember that the user clicked "Go to ..." on a cleaning tab (files, actions). */
 export function markCleaningTabDone(jobId: string, tab: string): void {
   const all = loadCleaningDone();
   all[jobId] = Array.from(new Set([...(all[jobId] ?? []), tab]));

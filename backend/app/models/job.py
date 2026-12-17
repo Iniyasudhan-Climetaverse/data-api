@@ -6,6 +6,7 @@ A job = one study going through the 6 steps. It is saved as DATA_DIR/jobs/<job_i
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +50,7 @@ class Job(BaseModel):
 
     # Step 4 - validation script (+ the person's instructions for the LLM)
     validation_instructions: str = ""
+    custom_checks: list["CustomCheck"] = Field(default_factory=list)   # checks the person added on Logic & R
     validation_result: ValidationResult | None = None
 
     # Step 5 - ambiguity list (made in the same call as step 4)
@@ -60,6 +62,33 @@ class Job(BaseModel):
     # Step 6 - the validation report from R (optional) and the action chosen for each problem in it
     cleaning_report: UploadedFile | None = None
     cleaning_issues: list["CleaningIssue"] = Field(default_factory=list)
+
+
+CheckKind = Literal["valid_codes", "range", "not_empty", "asked_if", "must_be_true"]
+
+
+class CustomCheckCreate(BaseModel):
+    """Body of POST .../checks. One extra check for one question (metadata only, no respondent data).
+
+        valid_codes   codes: the answers allowed          -> "Code not allowed"
+        range         low / high: the allowed numbers     -> "Outside the range"
+        not_empty     nothing to give                      -> "Blank but asked" (uses the question's base)
+        asked_if      condition: who should be asked       -> "Blank but asked" / "Answered but not asked"
+        must_be_true  condition: must hold for those asked -> "Rule not met"
+    `variable` = one data variable of the question; blank = every variable of the question.
+    `condition` is R written with data variable names, e.g. Q2 <= Q1."""
+    question_id: str
+    kind: CheckKind
+    variable: str = ""
+    codes: list[float | int | str] = Field(default_factory=list, max_length=200)
+    low: float | None = None
+    high: float | None = None
+    condition: str = Field("", max_length=500)
+    note: str = Field("", max_length=120)
+
+
+class CustomCheck(CustomCheckCreate):
+    id: str
 
 
 class CleaningIssue(BaseModel):

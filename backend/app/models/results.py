@@ -42,6 +42,13 @@ class MappingResult(BaseModel):
     placeholder: bool = False
 
 
+class VariableInfo(BaseModel):
+    """One variable of the data file, for the Mapping page's variable picker. No answers."""
+    name: str
+    label: str = ""
+    used_by: list[str] = Field(default_factory=list)       # ids of the questions that use it now
+
+
 # ===== STEP 3: CREATE JSON ================================================
 class JsonResult(BaseModel):
     """

@@ -36,11 +36,10 @@ Data cleaning:    Files → Cleaning actions → Merge → Outputs → Script
 |---|---|---|
 | Validation · Files | upload, APIs 5-8 | marks step 1 done (API 27) |
 | Mapping | questions, APIs 9-11 | marks step 2 done |
-| Logic & R | edit a question (API 11), its lines of validation.R (API 17) | creates the JSON (API 12), marks step 3 done |
+| Logic & R | edit a question (API 11), add / remove a check (APIs 31, 32), its lines of validation.R (API 17) | creates the JSON (API 12), marks step 3 done |
 | Validation · Script | instructions (15), **Generate** (16), validation.R (17/18), still to check (19/20), JSON (14) | marks steps 4 and 5 done |
 | Cleaning · Files | the validation report from R (API 28, optional) | ✓ kept in this browser |
 | Cleaning actions | one action per problem of the report (API 29); without a report the default rules | ✓ kept in this browser |
-| Merge / Outputs | **Coming soon** (no backend yet) | ✓ kept in this browser |
 | Cleaning · Script | instructions (21), **Generate** (22), cleaning.R (23/24), report (25), cleaned data (26) | "Finish job" marks step 6 done |
 
 ## Folders and files

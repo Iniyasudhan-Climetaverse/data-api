@@ -1,6 +1,7 @@
 // The whole app: top bar + one page, chosen from the address bar (hooks/route.ts).
 //
-//   /                                    HomePage (new study, recent studies)
+//   /                                    HomePage (new study, the 2 latest studies)
+//   /studies                             HomePage with all=true (every study, search and dates)
 //   /job/<id>/validation|cleaning/<tab>  SectionPage for that study
 //
 // A locked tab (the tab before it is not done) sends you to the last tab you can open.
@@ -29,7 +30,7 @@ function allowedPlace(job: Job, section: Section, tab: string): { section: Secti
 function JobPage({ jobId, section, tab, item }: { jobId: string; section: Section; tab: string; item?: string }) {
   const { job, error, refresh } = useJob(jobId);
 
-  // Remember the study for the start page; forget it if the server no longer has it.
+  // Remember the study for Home; forget it if the server no longer has it.
   useEffect(() => {
     if (job) addRecentJob(job);
     if (error?.status === 404) removeRecentJob(jobId);
@@ -50,7 +51,7 @@ function JobPage({ jobId, section, tab, item }: { jobId: string; section: Sectio
             {error ? (
               <>
                 <ErrorNotice error={error} />
-                <p style={{ marginTop: 14 }}><a className="btn" href="/">Back to the start page</a></p>
+                <p style={{ marginTop: 14 }}><a className="btn" href="/">Back to Home</a></p>
               </>
             ) : (
               <p className="meta"><span className="spin" aria-hidden="true" /> Loading the study…</p>
@@ -78,7 +79,7 @@ export default function App() {
       ) : (
         <>
           <TopBar />
-          <HomePage />
+          <HomePage all={route.page === 'studies'} />
         </>
       )}
       <Toast />

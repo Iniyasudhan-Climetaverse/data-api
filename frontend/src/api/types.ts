@@ -68,6 +68,12 @@ export interface UploadResult {
   placeholder: boolean;
 }
 
+export interface VariableInfo {
+  name: string;
+  label: string;
+  used_by: string[];      // ids of the questions that use it now
+}
+
 export interface MappingResult {
   job_id: string;
   questions: Question[];
@@ -155,12 +161,30 @@ export interface Job {
   mapping: MappingResult | null;
   json_result: JsonResult | null;
   validation_instructions: string;
+  custom_checks: CustomCheck[];               // checks added on Logic & R (API 31)
   validation_result: ValidationResult | null;
   ambiguity_result: AmbiguityResult | null;
   cleaning_instructions: string;
   cleaning_result: CleaningResult | null;
   cleaning_report: UploadedFile | null;       // the validation report from R (API 28)
   cleaning_issues: CleaningIssue[];           // its problems, with the action chosen (API 29)
+}
+
+export type CheckKind = 'valid_codes' | 'range' | 'not_empty' | 'asked_if' | 'must_be_true';
+
+/** One check the person added to a question (API 31). Only codes, numbers and R conditions - no respondent data. */
+export interface CustomCheckCreate {
+  question_id: string;
+  kind: CheckKind;
+  variable: string;               // '' = every variable of the question
+  codes: (number | string)[];
+  low: number | null;
+  high: number | null;
+  condition: string;
+  note: string;
+}
+export interface CustomCheck extends CustomCheckCreate {
+  id: string;
 }
 
 export interface CleaningIssue {

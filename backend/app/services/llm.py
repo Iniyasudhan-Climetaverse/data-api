@@ -1,13 +1,22 @@
 """
-The ONE place that talks to the LLM (OpenAI).
+The ONE place that talks to the LLM.
 
-    llm_available()                 -> True when OPENAI_API_KEY is set in backend/.env
+Settings use the names of the Dentsu .env (see .env.example), so the same block works as it is:
+
+    END_POINT set    -> the Dentsu AI gateway / Azure OpenAI:
+                        OPENAI_API_KEY, END_POINT, DEPLOYMENT (the model), OPENAI_API_VERSION
+    END_POINT empty  -> plain OpenAI (api.openai.com): OPENAI_API_KEY, OPENAI_MODEL
+
+    llm_available()                 -> True when the chosen provider has everything it needs
+    model_name()                    -> the deployment (azure) or model (openai) that is called
+    provider_label()                -> "Azure OpenAI gateway" / "OpenAI", for messages
+    setup_hint()                    -> what to set in backend/.env when the AI is not set up
     ask_json(task, payload)         -> the model's answer as a dict (JSON)
 
 RULE: the payload may hold questionnaire text, variable names, variable labels and value labels.
 NEVER respondents' answers. Callers build the payload from the questionnaire and the .sav METADATA only.
 
-With no key the app still works: every caller has a rules-only path and says so in its warnings.
+With no AI set up the app still works: every caller has a rules-only path and says so in its warnings.
 """
 from __future__ import annotations
 
@@ -28,7 +37,7 @@ class LlmError(Exception):
 
 def _use_windows_certificates() -> None:
     """Company networks often inspect HTTPS with their own certificate. truststore makes Python trust
-    the certificates Windows/macOS trust, so the call to OpenAI works there too. Harmless elsewhere."""
+    the certificates Windows/macOS trust, so the call to the LLM works there too. Harmless elsewhere."""
     try:
         import truststore
 
@@ -37,12 +46,57 @@ def _use_windows_certificates() -> None:
         pass
 
 
+# ---------------------------------------------------------------- what is set up
+def _missing(settings: Settings) -> list[str]:
+    """The settings the chosen provider still needs (names as written in backend/.env)."""
+    need = {"OPENAI_API_KEY": settings.openai_api_key}
+    if settings.llm_provider_resolved == "azure":
+        need["END_POINT"] = settings.azure_endpoint
+        need["DEPLOYMENT"] = settings.azure_deployment
+    return [name for name, value in need.items() if not value]
+
+
 def llm_available() -> bool:
-    return bool(Settings().openai_api_key)
+    return not _missing(Settings())
 
 
 def model_name() -> str:
-    return Settings().openai_model
+    s = Settings()
+    return s.azure_deployment if s.llm_provider_resolved == "azure" else s.openai_model
+
+
+def provider_label() -> str:
+    return "Azure OpenAI gateway" if Settings().llm_provider_resolved == "azure" else "OpenAI"
+
+
+def setup_hint() -> str:
+    """One sentence for a warning: what is missing in backend/.env."""
+    missing = _missing(Settings())
+    if not missing:
+        return ""
+    return f"No AI is set up: set {', '.join(missing)} in backend/.env."
+
+
+# ---------------------------------------------------------------- the call
+def _client(settings: Settings, timeout: float):
+    """The SDK client for the chosen provider."""
+    if settings.llm_provider_resolved == "azure":
+        from openai import AzureOpenAI
+
+        return AzureOpenAI(
+            azure_endpoint=settings.azure_endpoint,
+            api_key=settings.openai_api_key,
+            api_version=settings.azure_api_version,
+            timeout=timeout,
+        )
+    from openai import OpenAI
+
+    return OpenAI(api_key=settings.openai_api_key, timeout=timeout)
+
+
+def _is_temperature_error(e: Exception) -> bool:
+    """Some models (o-series, gpt-5) only accept the default temperature and answer 400 when it is set."""
+    return type(e).__name__ == "BadRequestError" and "temperature" in str(e).lower()
 
 
 def ask_json(task: str, payload: dict, timeout: float = 120.0) -> dict:
@@ -51,15 +105,14 @@ def ask_json(task: str, payload: dict, timeout: float = 120.0) -> dict:
     Returns the parsed JSON answer. Raises LlmError on any problem.
     """
     settings = Settings()
-    if not settings.openai_api_key:
-        raise LlmError("No OpenAI key: set OPENAI_API_KEY in backend/.env.")
+    missing = _missing(settings)
+    if missing:
+        raise LlmError(setup_hint())
     try:
         _use_windows_certificates()
-        from openai import OpenAI
-
-        client = OpenAI(api_key=settings.openai_api_key, timeout=timeout)
-        response = client.chat.completions.create(
-            model=settings.openai_model,
+        client = _client(settings, timeout)
+        request = dict(
+            model=model_name(),                  # azure: the DEPLOYMENT name; openai: the model name
             temperature=0,
             response_format={"type": "json_object"},
             messages=[
@@ -67,24 +120,38 @@ def ask_json(task: str, payload: dict, timeout: float = 120.0) -> dict:
                 {"role": "user", "content": f"{task}\n\nDATA (JSON):\n{json.dumps(payload, ensure_ascii=False)}"},
             ],
         )
+        try:
+            response = client.chat.completions.create(**request)
+        except Exception as e:
+            if not _is_temperature_error(e):
+                raise
+            request.pop("temperature")           # this model only takes its default: ask again without it
+            response = client.chat.completions.create(**request)
         return json.loads(response.choices[0].message.content or "{}")
     except LlmError:
         raise
-    except Exception as e:                     # network, key, quota, bad JSON ...
+    except Exception as e:                       # network, key, quota, bad JSON ...
         raise LlmError(_plain_message(e)) from e
 
 
 def _plain_message(e: Exception) -> str:
     """A short message a user understands, instead of the raw error."""
     name = type(e).__name__
-    if name == "AuthenticationError":
-        return "The AI could not be used: the OpenAI key in backend/.env is not valid."
+    settings = Settings()
+    who = provider_label()
+    if name in ("AuthenticationError", "PermissionDeniedError"):
+        return f"The AI could not be used: {who} did not accept the key (OPENAI_API_KEY) in backend/.env."
     if name == "RateLimitError":
-        return "The AI could not be used: the OpenAI account has no credit left or too many requests. Try again later."
+        return f"The AI could not be used: {who} has no quota left or too many requests. Try again later."
     if name in ("APIConnectionError", "APITimeoutError"):
-        return "The AI could not be used: OpenAI could not be reached (network or firewall)."
+        return f"The AI could not be used: {who} could not be reached (network, VPN or firewall)."
     if name == "NotFoundError":
-        return f"The AI could not be used: the model '{Settings().openai_model}' was not found. Check OPENAI_MODEL in backend/.env."
+        if settings.llm_provider_resolved == "azure":
+            return (f"The AI could not be used: the deployment '{settings.azure_deployment}' or the endpoint was not found. "
+                    "Check DEPLOYMENT, END_POINT and OPENAI_API_VERSION in backend/.env.")
+        return f"The AI could not be used: the model '{settings.openai_model}' was not found. Check OPENAI_MODEL in backend/.env."
+    if name == "BadRequestError" and "content" in str(e).lower() and "filter" in str(e).lower():
+        return "The AI could not be used: the content filter of the AI service blocked the request."
     if name == "JSONDecodeError":
         return "The AI could not be used: its answer was not in the expected format. Try again."
     return f"The AI could not be used ({name})."

@@ -13,7 +13,9 @@ What it checks, per question type (from the reviewed questions of step 2):
     grid             same answer in every row (straightlining)
     open text        blank but asked / answered but not asked
     whole file       duplicate respondent ids
-Plus, when the person wrote instructions and an OpenAI key is set: extra checks written by the AI
+Plus the checks the person added per question on Logic & R (valid codes, range, not empty, who is asked,
+a rule that must be true); they are written inside that question's part of the script.
+Plus, when the person wrote instructions and the AI is set up (Azure / Dentsu gateway or OpenAI): extra checks written by the AI
 from those instructions. Each AI check is tested first (brackets, quotes, unsafe commands, names
 that are not in the data); a failing one is left out and reported.
 
@@ -30,7 +32,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from app.models.job import JobContext
+from app.models.job import CustomCheck, JobContext
 from app.models.llm import LlmInput, LlmQuestion
 from app.models.results import OutputFile, UnclearItem, ValidationResult
 from app.services import llm
@@ -66,8 +68,9 @@ def comment(text: str, width: int = 90) -> str:
 class ValidationScriptWriter:
     """Writes validation.R from the reviewed questions (rules), plus optional AI checks."""
 
-    def __init__(self, llm_input: LlmInput, id_variable: str | None):
+    def __init__(self, llm_input: LlmInput, id_variable: str | None, custom_checks: list[CustomCheck] | None = None):
         self.input = llm_input
+        self.custom = list(custom_checks or [])
         self.vars = {v.name: v for v in llm_input.variables}
         self.id_variable = id_variable
         self.unclear: list[dict] = []
@@ -91,6 +94,10 @@ class ValidationScriptWriter:
 
     # ---------------------------------------------------------------- one question
     def section(self, q: LlmQuestion) -> list[str]:
+        """The standard checks of one question, then the checks the person added for it."""
+        return self._standard(q) + self._custom_checks(q)
+
+    def _standard(self, q: LlmQuestion) -> list[str]:
         lines = ["", f"# ---- {q.id}: {comment(q.text, 70)} ({q.type}) ----"]
         if q.type == "DISPLAY":
             lines.append("# Display text only. No data, nothing to check.")
@@ -178,6 +185,67 @@ class ValidationScriptWriter:
             self._issue(q.id, f"{names[0]}..{names[-1]}", "same", "Same answer in every row (straightlining)"),
         ]
 
+    # ---------------------------------------------------------------- checks added by the person
+    def _custom_checks(self, q: LlmQuestion) -> list[str]:
+        mine = [c for c in self.custom if c.question_id == q.id]
+        if not mine or q.type == "DISPLAY":
+            return []
+        lines = ["# Checks you added:"]
+        if q.base == "ALL":
+            lines.append("base_mine <- rep(TRUE, nrow(d))")
+        elif check_r(q.base):
+            lines.append("base_mine <- rep(NA, nrow(d))   # base not valid R")
+        else:
+            lines.append(f"base_mine <- asked(quote({q.base}))")
+        for c in mine:
+            names = [c.variable] if c.variable else list(q.variables)
+            names = [n for n in names if n in self.vars]
+            if not names:
+                self.warnings.append(f"Your check on {q.id} was left out: its variable is not in the data file.")
+                continue
+            lines += self._one_custom(q, c, names)
+        return lines if len(lines) > 2 else []
+
+    def _one_custom(self, q: LlmQuestion, c: CustomCheck, names: list[str]) -> list[str]:
+        tail = f" - {comment(c.note, 60)}" if c.note.strip() else " (your check)"
+        out: list[str] = []
+        if c.kind in ("asked_if", "must_be_true"):
+            cond = c.condition.strip()
+            problems = check_r(cond)
+            unsafe = unsafe_calls(cond)
+            if not cond or problems or unsafe:
+                why = problems[0] if problems else (f"it uses {', '.join(unsafe)}" if unsafe else "the condition is empty")
+                self.warnings.append(f"Your check on {q.id} was left out: {why}.")
+                return []
+            if c.kind == "must_be_true":
+                out += [f"ok <- asked(quote({cond}))",
+                        self._issue(q.id, names[0] if len(names) == 1 else f"{names[0]}..{names[-1]}",
+                                    "base_mine %in% TRUE & ok %in% FALSE", f"Rule not met: {comment(cond, 60)}{tail}")]
+                return out
+            note = tail if c.note.strip() else ""
+            out.append(f"ask_mine <- asked(quote({cond}))")
+            for n in names:
+                out += [f"x <- d[[{r_str(n)}]]",
+                        self._issue(q.id, n, "ask_mine %in% TRUE & is_blank(x)", f"Blank but asked (your base){note}"),
+                        self._issue(q.id, n, "ask_mine %in% FALSE & !is_blank(x)", f"Answered but not asked (your base){note}")]
+            return out
+        for n in names:
+            out.append(f"x <- d[[{r_str(n)}]]")
+            if c.kind == "valid_codes":
+                if not c.codes:
+                    self.warnings.append(f"Your check on {q.id} was left out: no codes were given.")
+                    return []
+                out.append(self._issue(q.id, n, f"!is_blank(x) & !(x %in% {r_codes(c.codes)})", f"Code not allowed{tail}"))
+            elif c.kind == "range":
+                if c.low is None or c.high is None or c.low > c.high:
+                    self.warnings.append(f"Your check on {q.id} was left out: the range is not valid.")
+                    return []
+                lo, hi = r_num(c.low), r_num(c.high)
+                out.append(self._issue(q.id, n, f"!is_blank(x) & (x < {lo} | x > {hi})", f"Outside the range {lo}-{hi}{tail}"))
+            else:  # not_empty
+                out.append(self._issue(q.id, n, "base_mine %in% TRUE & is_blank(x)", f"Blank but asked{tail}"))
+        return out
+
     # ---------------------------------------------------------------- AI checks from the instructions
     def ai_checks(self, instructions: str) -> list[str]:
         payload = {
@@ -235,7 +303,7 @@ class ValidationScriptWriter:
                 except llm.LlmError as e:
                     self.warnings.append(f"{e} Your instructions are listed at the top of the script instead.")
             else:
-                self.warnings.append("No AI key (OPENAI_API_KEY): your instructions are listed at the top of the script, but no checks were written from them.")
+                self.warnings.append(llm.setup_hint() + " Your instructions are listed at the top of the script, but no checks were written from them.")
 
         study_checks = []
         if self.id_variable:
@@ -331,10 +399,11 @@ def find_id_variable(names: list[str]) -> str | None:
 # ======== PASTE REAL CLASS ABOVE THIS LINE ========
 
 
-def run(job: JobContext, llm_input: LlmInput, instructions: str) -> ValidationResult:
-    """The ONLY function the routes call for step 4. Keep its name, inputs and output."""
+def run(job: JobContext, llm_input: LlmInput, instructions: str, custom_checks: list[CustomCheck] | None = None) -> ValidationResult:
+    """The ONLY function the routes call for step 4. Keep its name, inputs and output.
+    custom_checks is optional (the checks added on Logic & R); leave it out and nothing changes."""
     id_variable = find_id_variable(read_metadata(job.data_path).names()) if job.data_path else None   # names only
-    output = ValidationScriptWriter(llm_input, id_variable).write(instructions, job.scripts_dir)
+    output = ValidationScriptWriter(llm_input, id_variable, custom_checks).write(instructions, job.scripts_dir)
 
     script_path = job.scripts_dir / output["file"]
     return ValidationResult(

@@ -20,6 +20,11 @@ import { formatBytes } from '../../utils';
 import type { TabPageProps } from '../SectionPage';
 import { toCheck } from './questions';
 
+/** Scroll to a block on this page. */
+function scrollToId(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 export function ScriptTab({ job, refresh }: TabPageProps) {
   const questions = job.mapping?.questions ?? [];
   const status = job.steps.validation;
@@ -55,6 +60,9 @@ export function ScriptTab({ job, refresh }: TabPageProps) {
   }
 
   const stillToCheck = list ? list.items.length : toCheck(questions).length;
+  const edited = questions.filter((q) => q.edited);
+  const withChecks = new Set((job.custom_checks ?? []).map((c) => c.question_id));
+  const firstWithChecks = questions.find((q) => withChecks.has(q.id));
   const generateButton = (small: boolean) => (
     <button type="button" className={small ? 'btn btn-sm' : 'btn btn-primary'} disabled={generating} onClick={generate}>
       {generating ? <span className="spin" aria-hidden="true" /> : <Icon name="play" />}
@@ -66,10 +74,24 @@ export function ScriptTab({ job, refresh }: TabPageProps) {
   return (
     <>
       <KpiRow items={[
-        { label: 'Questions', value: questions.length, sub: `${job.json_result?.variable_count ?? '—'} data variables` },
-        { label: 'Checks', value: result && made ? result.sections : '—', sub: 'sections in validation.R' },
-        { label: 'Your corrections', value: questions.filter((q) => q.edited).length },
-        { label: 'Still to check', value: stillToCheck, tone: stillToCheck ? 'warn' : 'good' },
+        {
+          label: 'Questions', value: questions.length, sub: `${job.json_result?.variable_count ?? '—'} data variables`,
+          go: { label: 'Open Mapping', href: linkTo(job.id, 'validation', 'mapping') },
+        },
+        {
+          label: 'Checks', value: result && made ? result.sections : '—', sub: 'sections in validation.R',
+          go: { label: 'Open Logic & R', href: linkTo(job.id, 'validation', 'logic', firstWithChecks?.id ?? questions[0]?.id) },
+        },
+        {
+          label: 'Your corrections', value: edited.length,
+          go: { label: 'Open the corrected questions', href: `${linkTo(job.id, 'validation', edited.length ? 'logic' : 'mapping', edited[0]?.id)}${edited.length ? '?show=corrected' : ''}` },
+        },
+        {
+          label: 'Still to check', value: stillToCheck, tone: stillToCheck ? 'warn' : 'good',
+          go: made && list && list.items.length > 0
+            ? { label: 'Go to the list', onClick: () => scrollToId('ambiguity-list') }
+            : { label: 'Open the questions to check', href: `${linkTo(job.id, 'validation', 'mapping')}${stillToCheck ? '?show=check' : ''}` },
+        },
       ]} />
 
       <InstructionsCard
@@ -113,7 +135,7 @@ export function ScriptTab({ job, refresh }: TabPageProps) {
       ) : (
         <>
           {/* Ambiguity list (step 5): always shown once validation.R exists, even when it is empty. */}
-          <div className="card blk ctable" style={{ marginTop: 0 }}>
+          <div className="card blk ctable" id="ambiguity-list" style={{ marginTop: 0, scrollMarginTop: 90 }}>
             <div className="blk-h">
               <h2>
                 Ambiguity list{' '}

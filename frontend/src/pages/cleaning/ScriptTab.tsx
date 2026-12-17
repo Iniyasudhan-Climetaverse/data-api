@@ -60,8 +60,6 @@ export function CleaningScriptTab({ job, refresh }: TabPageProps) {
     <>
       <KpiRow items={[
         { label: 'Cleaning actions', value: made && result ? result.changes.length : '—', sub: `${issues} open questions from validation` },
-        { label: 'Your own R', value: 0, sub: 'coming soon' },
-        { label: 'Merges', value: 0, sub: 'coming soon' },
         { label: 'Status', value: status === 'done' ? 'Finished' : made ? 'Ready' : status === 'stale' ? 'Out of date' : 'Not generated yet', small: true },
       ]} />
 

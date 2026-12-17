@@ -117,6 +117,14 @@ def _values_to_r(text: str) -> str | None:
 
 def base_to_r(base_text: str) -> str | None:
     """
+    Turns a routing condition into R. A note after the condition, e.g. "QAA2=1 (WORKING>1 job)", is dropped:
+    first the plain way, and if that fails again with notes that look like logic but also hold words.
+    """
+    return _base_to_r(base_text, False) or _base_to_r(base_text, True)
+
+
+def _base_to_r(base_text: str, drop_wordy_logic: bool) -> str | None:
+    """
     Turns a routing condition into R, e.g.
         "Q1=1,2"                    -> "Q1 %in% c(1, 2)"
         "PANEL_TYPE=20-29 AND S2<>3" -> "PANEL_TYPE %in% 20:29 & S2 != 3"
@@ -128,7 +136,9 @@ def base_to_r(base_text: str) -> str | None:
     def _drop_note(m: re.Match) -> str:
         inside = m.group(1)
         is_logic = re.search(r"\b[A-Z_][A-Z0-9_]*\s*(=|<>|<=|>=|<|>|!=)\s*-?\d", inside)
-        return " " if re.search(r"[a-z]{3,}", inside) and not is_logic else m.group(0)
+        wordy = re.search(r"[a-z]{3,}", inside)
+        no_test = re.search(r"[A-Za-z]", inside) and not re.search(r"=|<|>", inside)   # "(NOT RETIRED)": words only
+        return " " if no_test or (wordy and (not is_logic or drop_wordy_logic)) else m.group(0)
     text = re.sub(r"\(([^()]*)\)", _drop_note, text).strip()
     text = re.sub(r"\bIF\s+", "", text, flags=re.IGNORECASE)
     if not text or text.upper() in ("ALL", "EVERYONE", "ALL RESPONDENTS"):

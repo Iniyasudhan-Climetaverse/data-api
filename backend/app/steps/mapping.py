@@ -11,7 +11,7 @@ How (most certain first):
                     helper variables (_ORDC, _RAN, _PR, _SKIP ...) left out. Value labels give the
                     valid codes and the don't know / refused codes, and turn words in routing
                     ("HISPANIC=YES", "SHOW IF CAWI") into codes.
-  3. The AI (OpenAI), only for what is still open: questions without variables, routing that could
+  3. The AI (Azure / Dentsu gateway or OpenAI), only for what is still open: questions without variables, routing that could
      not be read, or a questionnaire whose layout was not recognised. It gets question text,
      variable names and labels only - never answers. What it suggests is marked "Check".
 
@@ -233,7 +233,7 @@ class QuestionMapper:
 
 
 class AiHelper:
-    """Asks OpenAI about what the rules could not decide. Gets text, names and labels - never answers."""
+    """Asks the AI about what the rules could not decide. Gets text, names and labels - never answers."""
 
     def __init__(self, meta: SavMeta):
         self.meta = meta
@@ -329,7 +329,7 @@ def run(job: JobContext) -> MappingResult:
             except llm.LlmError as e:
                 notes.append(str(e))
         else:
-            notes.append("No questions found in the questionnaire and no AI key is set (OPENAI_API_KEY).")
+            notes.append("No questions found in the questionnaire. " + llm.setup_hint())
 
     mapper = QuestionMapper(meta)
     questions = mapper.build(parsed.questions)
@@ -344,7 +344,7 @@ def run(job: JobContext) -> MappingResult:
             except llm.LlmError as e:
                 notes.append(str(e))
         else:
-            notes.append("Some questions are still open. Set OPENAI_API_KEY in backend/.env to let the AI suggest them.")
+            notes.append("Some questions are still open. " + llm.setup_hint() + " The AI can then suggest them.")
 
     if unused:
         notes.append(

@@ -19,6 +19,7 @@ Routes NEVER import step classes. They only call steps.<step>.run(...).
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, UploadFile
@@ -27,15 +28,17 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from app.config import Settings
 from app.core.errors import BadRequestError, NotFoundError
 from app.models.enums import FileKind, JsonKind, StepName
-from app.models.job import CleaningActions, CleaningIssue, Instructions, Job, JobCreate, UploadedFile
+from app.models.job import CleaningActions, CleaningIssue, CustomCheck, CustomCheckCreate, Instructions, Job, JobCreate, UploadedFile
 from app.models.question import Question, QuestionUpdate
 from app.models.results import (
-    AmbiguityResult, CleaningResult, JsonResult, MappingResult, UploadResult, ValidationResult,
+    AmbiguityResult, CleaningResult, JsonResult, MappingResult, UploadResult, ValidationResult, VariableInfo,
 )
 from app.services.jobs import JobStore, now_text
 from app.services.llm_input import build_llm_input
 from app.services.uploads import clean_file_name, save_upload
 from app.services.validation_report import choices_for, read_report
+from app.services.r_check import check_r, names_used, unsafe_calls
+from app.services.sav_reader import read_metadata
 from app.steps import ambiguity, cleaning, json_builder, mapping, upload, validation
 
 
@@ -172,6 +175,21 @@ def build_router(ctx: ApiContext) -> APIRouter:
         job = ctx.store.get(job_id)
         return _questions_of(job)
 
+    # ===== API 30: LIST THE DATA FILE'S VARIABLES (for the variable picker) ====
+    @r.get("/jobs/{job_id}/variables", response_model=list[VariableInfo], tags=["Step 2 - Check questions"])
+    def list_variables(job_id: str) -> list[VariableInfo]:
+        """Every variable of the uploaded .sav: name, label and the questions using it. Metadata only."""
+        job = ctx.store.get(job_id)
+        data_path = ctx.store.context(job).data_path
+        if data_path is None or not data_path.exists():
+            raise BadRequestError("Upload the data file first.")
+        used: dict[str, list[str]] = {}
+        for q in (job.mapping.questions if job.mapping else []):
+            for name in q.variables:
+                used.setdefault(name, []).append(q.id)
+        return [VariableInfo(name=v.name, label=v.label or "", used_by=used.get(v.name, []))
+                for v in read_metadata(data_path).variables]
+
     # ===== API 10: GET ONE QUESTION ==========================================
     @r.get("/jobs/{job_id}/questions/{question_id}", response_model=Question, tags=["Step 2 - Check questions"])
     def get_question(job_id: str, question_id: str) -> Question:
@@ -235,6 +253,49 @@ def build_router(ctx: ApiContext) -> APIRouter:
         ctx.store.require_output(job, StepName.JSON)
         return _download(ctx.store.context(job).json_dir / f"{kind.value}.json", f"{job.study_name}_{kind.value}.json")
 
+    # ===== API 31: ADD A CHECK TO A QUESTION (Logic & R) ====================
+    @r.post("/jobs/{job_id}/checks", response_model=CustomCheck, tags=["Step 4 - Data validation"])
+    def add_check(job_id: str, body: CustomCheckCreate) -> CustomCheck:
+        """One extra check for one question. Written into validation.R the next time it is generated."""
+        job = ctx.store.get(job_id)
+        question = _find_question(job, body.question_id)
+        if body.variable and body.variable not in question.variables:
+            raise BadRequestError(f"{body.variable} is not a variable of {question.id}.")
+        if body.kind == "valid_codes" and not body.codes:
+            raise BadRequestError("Give at least one allowed code.")
+        if body.kind == "range" and (body.low is None or body.high is None or body.low > body.high):
+            raise BadRequestError("Give a range, lowest number first.")
+        if body.kind in ("asked_if", "must_be_true"):
+            condition = body.condition.strip()
+            if not condition:
+                raise BadRequestError("Write the condition, e.g. Q2 <= Q1.")
+            problems = check_r(condition)
+            if problems:
+                raise BadRequestError(f"The condition is not valid R: {problems[0]}.")
+            if unsafe_calls(condition):
+                raise BadRequestError(f"The condition cannot use {', '.join(unsafe_calls(condition))}.")
+            if job.data:
+                known = set(read_metadata(ctx.store.context(job).data_path).names())     # names only
+                unknown = sorted(n for n in names_used(condition) - known if n not in ("TRUE", "FALSE", "NA"))
+                if unknown:
+                    raise BadRequestError(f"Not in the data file: {', '.join(unknown)}.")
+        check = CustomCheck(id=uuid.uuid4().hex[:8], **body.model_dump())
+        job.custom_checks.append(check)
+        ctx.store.mark_stale_from(job, StepName.VALIDATION)      # steps 4-6 must run again
+        ctx.store.save(job)
+        return check
+
+    # ===== API 32: REMOVE A CHECK ============================================
+    @r.delete("/jobs/{job_id}/checks/{check_id}", tags=["Step 4 - Data validation"])
+    def remove_check(job_id: str, check_id: str) -> dict:
+        job = ctx.store.get(job_id)
+        if not any(c.id == check_id for c in job.custom_checks):
+            raise NotFoundError("This check was not found.")
+        job.custom_checks = [c for c in job.custom_checks if c.id != check_id]
+        ctx.store.mark_stale_from(job, StepName.VALIDATION)
+        ctx.store.save(job)
+        return {"removed": check_id}
+
     # ===== API 15: SAVE VALIDATION INSTRUCTIONS (optional text for the LLM) ==
     @r.put("/jobs/{job_id}/validation/instructions", response_model=Instructions, tags=["Step 4 - Data validation"])
     def save_validation_instructions(job_id: str, body: Instructions) -> Instructions:
@@ -254,7 +315,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         job_ctx = ctx.store.context(job)
         llm_input = build_llm_input(job_ctx)       # questions + labels only, never respondent data
 
-        result = validation.run(job_ctx, llm_input, job.validation_instructions)
+        result = validation.run(job_ctx, llm_input, job.validation_instructions, job.custom_checks)
         job.validation_result = result
         ctx.store.mark_ready(job, StepName.VALIDATION)
 

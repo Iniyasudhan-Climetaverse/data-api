@@ -1,7 +1,7 @@
 // Data validation · Logic & R (backend step 3).
 // Left: every question with a status dot. Right: one question:
 //   its type, data variables and base (who is asked) - editable (API 11),
-//   its checks ("Add a check" is coming soon),
+//   the checks the person added ("Add a check", API 31 / 32),
 //   its lines of validation.R (after the script was generated on the Script tab).
 // "Go to script" creates the JSON files (API 12) and marks step 3 done (API 27).
 
@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { hasResults, QUESTION_TYPES, type Question, type QuestionType } from '../../api/types';
 import { CodeView } from '../../components/CodeView';
-import { ComingSoon } from '../../components/ComingSoon';
+import { CheckPanel } from '../../components/CheckPanel';
 import { GoButton } from '../../components/GoButton';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
@@ -17,7 +17,8 @@ import { showToast } from '../../components/Toast';
 import { goTo, linkTo } from '../../hooks/route';
 import type { TabPageProps } from '../SectionPage';
 import { StatusText } from './MappingTab';
-import { knownVariables, scriptPartOf, splitVariables, statusOf, TYPE_NAME } from './questions';
+import { useListFilter } from './useListFilter';
+import { knownVariables, logicStatusOf, routingWarnings, scriptPartOf, splitVariables, TYPE_NAME } from './questions';
 
 /** Short pills under the question: answers, range, special codes. "1–4 Excellent … Poor", "77, 98, 99 special" */
 function answerPills(q: Question): string[] {
@@ -109,6 +110,12 @@ export function LogicTab({ job, refresh, item }: TabPageProps) {
   const q = questions.find((x) => x.id === item) ?? questions[0];
   const index = q ? questions.indexOf(q) : -1;
 
+  // The list on the left: All, To check (routing needs a look) or Corrected. ?show=corrected opens on that list.
+  const [filter, setFilter] = useListFilter(job.id, 'logic');
+  const toCheckList = questions.filter((x) => logicStatusOf(x) === 'check');
+  const correctedList = questions.filter((x) => x.edited);
+  const listed = filter === 'check' ? toCheckList : filter === 'corrected' ? correctedList : questions;
+
   // validation.R, if it was generated: show this question's lines.
   const scriptStatus = job.steps.validation;
   const [script, setScript] = useState<string | null>(null);
@@ -126,13 +133,21 @@ export function LogicTab({ job, refresh, item }: TabPageProps) {
     <>
       <div className="logic-shell">
         <div className="card qlist">
+          <div className="qlist-top">
+            <div className="filters">
+              <button type="button" className="chip-btn" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All · {questions.length}</button>
+              <button type="button" className="chip-btn" aria-pressed={filter === 'check'} onClick={() => setFilter('check')}>To check · {toCheckList.length}</button>
+              <button type="button" className="chip-btn" aria-pressed={filter === 'corrected'} onClick={() => setFilter('corrected')}>Corrected · {correctedList.length}</button>
+            </div>
+          </div>
           <ul>
-            {questions.map((x) => (
+            {listed.length === 0 && <li className="meta" style={{ padding: 10 }}>No questions in this list.</li>}
+            {listed.map((x) => (
               <li key={x.id}>
                 <a href={linkTo(job.id, 'validation', 'logic', x.id)} aria-current={x.id === q.id ? 'page' : undefined}>
                   <strong>{x.id}</strong>
                   <span className="t">{x.text}</span>
-                  <i className={`qdot${DOT[statusOf(x)]}`} title={statusOf(x)} />
+                  <i className={`qdot${DOT[logicStatusOf(x)]}`} title={logicStatusOf(x)} />
                 </a>
               </li>
             ))}
@@ -144,31 +159,23 @@ export function LogicTab({ job, refresh, item }: TabPageProps) {
             <div className="qhead" style={{ borderBottom: '1px solid var(--line)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span className="qid">{q.id} · {TYPE_NAME[q.type]}</span>
-                <StatusText q={q} />
+                <span className="row-actions">
+                  <StatusText q={q} on="logic" />
+                  <a className="btn btn-ghost btn-sm" href={linkTo(job.id, 'validation', 'mapping', q.id)}><Icon name="back" />Mapping</a>
+                </span>
               </div>
               <h2>{q.text}</h2>
               <div className="opts">
                 {answerPills(q).map((text) => <span className="pill" key={text}>{text}</span>)}
                 {q.base !== 'ALL' && <span className="pill blue">Asked if {q.base}</span>}
               </div>
-              {!q.edited && q.warnings.map((w) => <p key={w} className="meta warn-text">{w}</p>)}
+              {!q.edited && routingWarnings(q).map((w) => <p key={w} className="meta warn-text">{w}</p>)}
             </div>
 
             <div className="mbody">
               <QuestionForm jobId={job.id} q={q} variables={knownVariables(questions)} refresh={refresh} />
 
-              <p className="sub-h" style={{ margin: '10px 0 0' }}>Checks</p>
-              <div className="lrow add">
-                <strong>Add a check</strong>
-                <select className="ed" disabled aria-label="Check type">
-                  <option>Valid codes</option><option>Range</option><option>Base / routing</option><option>Not empty</option>
-                </select>
-                <span className="pair">
-                  <button type="button" className="btn btn-sm" disabled><Icon name="plus" />Add</button>
-                  <ComingSoon note="Adding your own checks per question is not built yet." />
-                </span>
-                <span />
-              </div>
+              <CheckPanel jobId={job.id} q={q} checks={job.custom_checks ?? []} refresh={refresh} />
 
               <p className="sub-h" style={{ margin: '10px 0 0' }}>
                 R script <span className="meta" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>

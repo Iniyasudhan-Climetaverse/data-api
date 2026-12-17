@@ -1,9 +1,10 @@
 // Which page is open, kept in the address bar so a reload or a shared link opens the same place:
 //
-//   /                                          start page (new study + recent studies)
+//   /                                          Home (new study + the 2 latest studies)
+//   /studies                                   All studies (search + dates)
 //   /job/<job_id>/validation/<tab>             a Data validation tab   (files, mapping, logic, script)
 //   /job/<job_id>/validation/logic/<question>  Logic & R for one question
-//   /job/<job_id>/cleaning/<tab>               a Data cleaning tab     (files, actions, merge, outputs, script)
+//   /job/<job_id>/cleaning/<tab>               a Data cleaning tab     (files, actions, script)
 //
 // Clean addresses (no "#"): pages change with history.pushState, so the page does not reload.
 // A click on any <a href="/..."> inside the app is handled here too.
@@ -15,12 +16,14 @@ export type Section = 'validation' | 'cleaning';
 
 export type Route =
   | { page: 'home' }
+  | { page: 'studies' }
   | { page: 'job'; jobId: string; section: Section; tab: string; item?: string };
 
 const JOB_ROUTE = /^\/job\/([0-9a-f]{12})\/(validation|cleaning)(?:\/([a-z]+))?(?:\/([^/]+))?\/?$/;
 const EVENT = 'norc-dvc-route';
 
 function readRoute(): Route {
+  if (window.location.pathname.replace(/\/+$/, '') === '/studies') return { page: 'studies' };
   const m = window.location.pathname.match(JOB_ROUTE);
   if (!m) return { page: 'home' };
   return {

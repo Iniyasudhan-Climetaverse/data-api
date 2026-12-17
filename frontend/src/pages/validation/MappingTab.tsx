@@ -2,22 +2,24 @@
 // Every question with its data variable and a status. Pick another variable if the match is wrong.
 // "Go to Logic & R" marks step 2 done (API 27).
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
-import type { Question } from '../../api/types';
+import type { Question, VariableInfo } from '../../api/types';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { GoButton } from '../../components/GoButton';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
 import { SampleTag } from '../../components/SampleTag';
+import { VariablePicker } from '../../components/VariablePicker';
 import { showToast } from '../../components/Toast';
 import { goTo, linkTo } from '../../hooks/route';
+import { isTabOpen } from '../../progress';
 import type { TabPageProps } from '../SectionPage';
-import { knownVariables, STATUS_TEXT, statusOf, toCheck } from './questions';
+import { useListFilter } from './useListFilter';
+import { knownVariables, logicStatusOf, mappingWarnings, STATUS_TEXT, statusOf, toCheck } from './questions';
 
-type Filter = 'all' | 'check' | 'corrected';
-
-export function StatusText({ q }: { q: Question }) {
-  const s = statusOf(q);
+export function StatusText({ q, on = 'mapping' }: { q: Question; on?: 'mapping' | 'logic' }) {
+  const s = on === 'logic' ? logicStatusOf(q) : statusOf(q);
   const good = s === 'mapped' || s === 'corrected';
   return (
     <span className={`st ${good ? 'ok' : 'chk'}`}>
@@ -26,15 +28,36 @@ export function StatusText({ q }: { q: Question }) {
   );
 }
 
-export function MappingTab({ job, refresh }: TabPageProps) {
-  const [filter, setFilter] = useState<Filter>('all');
+export function MappingTab({ job, refresh, item }: TabPageProps) {
+  const [filter, setFilter, showAllOnce] = useListFilter(job.id, 'mapping');
   const [saving, setSaving] = useState<string | null>(null);
+  const [dataVariables, setDataVariables] = useState<VariableInfo[] | null>(null);
+  const [askFor, setAskFor] = useState<string | null>(null);        // a question whose Logic & R is still locked
+
+  // Every variable of the data file (API 30), so any of them can be picked, not only those already in use.
+  useEffect(() => {
+    setDataVariables(null);
+    if (job.data) api.listVariables(job.id).then(setDataVariables).catch(() => setDataVariables(null));
+  }, [job.id, job.data?.stored_path, job.mapping?.questions.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Coming back from Logic & R for one question: bring that row into view. The list the person chose stays,
+  // unless that row is not in it (then the whole list is shown for this visit).
+  useEffect(() => {
+    if (!item) return;
+    const q = job.mapping?.questions.find((x) => x.id === item);
+    const inList = filter === 'all' || (filter === 'corrected' && q?.edited) || (filter === 'check' && q && toCheck([q]).length > 0);
+    if (!inList) showAllOnce();
+    const t = window.setTimeout(() => document.getElementById(`q-${item}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+    return () => window.clearTimeout(t);
+  }, [item, job.mapping?.questions.length]);
 
   const mapping = job.mapping;
   if (!mapping) return <Notice tone="warn">The questions are not checked yet. Upload the questionnaire and the data file first.</Notice>;
 
   const questions = mapping.questions;
-  const variables = knownVariables(questions);
+  // Fall back to the names already used when the list cannot be loaded.
+  const variables: VariableInfo[] = dataVariables ?? knownVariables(questions).map((name) => ({ name, label: '', used_by: [] }));
+  const logicOpen = isTabOpen(job, 'validation', 'logic');
   const check = toCheck(questions);
   const corrected = questions.filter((q) => q.edited);
   const shown = filter === 'check' ? check : filter === 'corrected' ? corrected : questions;
@@ -73,11 +96,11 @@ export function MappingTab({ job, refresh }: TabPageProps) {
                 <tr><td colSpan={5} className="meta">No questions in this list.</td></tr>
               )}
               {shown.map((q) => (
-                <tr key={q.id}>
+                <tr key={q.id} id={`q-${q.id}`} className={q.id === item ? 'focus' : undefined}>
                   <td><strong>{q.id}</strong></td>
                   <td>
                     {q.text}
-                    {!q.edited && q.warnings.map((w) => <div key={w} className="meta warn-text">{w}</div>)}
+                    {!q.edited && mappingWarnings(q).map((w) => <div key={w} className="meta warn-text">{w}</div>)}
                   </td>
                   <td style={{ width: 230 }}>
                     {q.type === 'DISPLAY' ? (
@@ -85,21 +108,23 @@ export function MappingTab({ job, refresh }: TabPageProps) {
                     ) : q.variables.length > 1 ? (
                       <span className="mono" style={{ color: 'var(--dark-gray)' }}>{q.variables.join(', ')}</span>
                     ) : (
-                      <select
-                        className="ed"
-                        aria-label={`Variable for ${q.id}`}
+                      <VariablePicker
+                        label={`Variable for ${q.id}`}
                         value={q.variables[0] ?? ''}
+                        options={variables}
                         disabled={saving === q.id}
-                        onChange={(e) => setVariable(q, e.target.value)}
-                      >
-                        <option value="">Not in data</option>
-                        {variables.map((v) => <option key={v} value={v}>{v}</option>)}
-                      </select>
+                        onPick={(name) => setVariable(q, name)}
+                      />
                     )}
                   </td>
                   <td style={{ width: 130 }}><StatusText q={q} /></td>
                   <td style={{ width: 130, textAlign: 'right' }}>
-                    <a className="btn btn-ghost btn-sm" href={linkTo(job.id, 'validation', 'logic', q.id)}>Logic &amp; R<Icon name="arrow" /></a>
+                    {logicOpen ? (
+                      <a className="btn btn-ghost btn-sm" href={linkTo(job.id, 'validation', 'logic', q.id)}>Logic &amp; R<Icon name="arrow" /></a>
+                    ) : (
+                      // Logic & R opens after "Go to Logic & R": ask first instead of jumping back to the top.
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAskFor(q.id)}>Logic &amp; R<Icon name="arrow" /></button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -117,6 +142,23 @@ export function MappingTab({ job, refresh }: TabPageProps) {
           </Notice>
         </div>
       )}
+
+      <ConfirmDialog
+        open={askFor !== null}
+        title="Open Logic & R?"
+        confirmLabel={`Confirm mapping and open ${askFor ?? ''}`}
+        onCancel={() => setAskFor(null)}
+        onConfirm={async () => {
+          if (job.steps.mapping !== 'done') await api.completeStep(job.id, 'mapping');   // API 27
+          await refresh();
+          const id = askFor ?? questions[0]?.id;
+          setAskFor(null);
+          goTo(job.id, 'validation', 'logic', id);
+        }}
+      >
+        <p>Logic &amp; R opens once the mapping is confirmed. This marks Mapping as done and opens <strong>{askFor}</strong>.</p>
+        <p className="meta">You can come back to Mapping and change a variable at any time.</p>
+      </ConfirmDialog>
 
       <GoButton
         label="Go to Logic & R"

@@ -1,7 +1,7 @@
 // One section page: the page head, the tabs, and the open tab's content.
 //
 //   Data validation: Files · Mapping · Logic & R · Script
-//   Data cleaning:   Files · Cleaning actions · Merge · Outputs · Script
+//   Data cleaning:   Files · Cleaning actions · Script
 //
 // Each tab's content is a component in pages/validation/ or pages/cleaning/.
 // TAB_PAGES says which component shows which tab.
@@ -46,7 +46,6 @@ function badgesOf(job: Job, section: Section): Record<string, TabBadge | undefin
   return {
     files: { text: `${carried + report}/3` },
     actions: issues !== undefined ? { text: String(issues) } : undefined,
-    outputs: { text: '3' },
   };
 }
 
